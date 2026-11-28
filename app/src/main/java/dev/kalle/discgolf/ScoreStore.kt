@@ -36,6 +36,13 @@ class ScoreStore(context: Context) {
         val done = r.finish()
         b.copy(active = null, rounds = b.rounds + done, lastPlayers = r.players, lastCourse = r.course.id)
     }
+    fun endEarly() = change { b ->
+        val r = b.active ?: return@change b
+        // Keep the displayed hole and any later holes already recorded after going back.
+        // A null finished timestamp distinguishes partial history from completed rounds.
+        val saved = if (r.players.isEmpty()) null else r.commit().let { if (it.recorded.size == it.course.pars.size) it.finish() else it }
+        b.copy(active = null, rounds = b.rounds + listOfNotNull(saved), lastPlayers = r.players, lastCourse = r.course.id)
+    }
     fun addPlayer(name: String = ""): Player {
         val p = Player(name = name)
         change { it.copy(players = it.players + p) }

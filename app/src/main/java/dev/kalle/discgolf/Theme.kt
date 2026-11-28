@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,10 +53,11 @@ val HoleColors = listOf(0xFFBDE5FF, 0xFFFFCCA5, 0xFFC5EDB0, 0xFFFFBDBD, 0xFFA8E5
     }
 }
 @Composable fun Field(value: String, change: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
-    size: Int = 18, singleLine: Boolean = true, options: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) {
+    size: Int = 18, singleLine: Boolean = true, options: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+    actions: KeyboardActions = KeyboardActions.Default) {
     BasicTextField(value, change, modifier.heightIn(min = 48.dp).semantics { contentDescription = placeholder },
         singleLine = singleLine, textStyle = TextStyle(color = Ink, fontSize = size.sp, fontWeight = if (size >= 24) FontWeight.SemiBold else FontWeight.Normal),
-        keyboardOptions = options, cursorBrush = SolidColor(Ink), decorationBox = { inner ->
+        keyboardOptions = options, keyboardActions = actions, cursorBrush = SolidColor(Ink), decorationBox = { inner ->
             Column(Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                     if (value.isEmpty()) Text(placeholder, color = Quiet, fontSize = size.sp)

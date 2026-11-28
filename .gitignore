@@ -2,6 +2,7 @@
 .kotlin/
 .idea/
 .signing/
+.tools/
 local.properties
 **/build/
 dist/*.apk

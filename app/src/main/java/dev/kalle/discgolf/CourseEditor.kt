@@ -14,16 +14,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -41,6 +48,8 @@ private const val CourseInstructions = """Read the attached disc golf course sco
     val state by cloud.state.collectAsState()
     val book = store.book
     val context = LocalContext.current
+    val layoutFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var map by rememberSaveable { mutableStateOf(false) }
     var importError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -95,8 +104,10 @@ private const val CourseInstructions = """Read the attached disc golf course sco
     PageHeader(if (book.courses.any { it.id == draft.id }) "Course layout" else "Add course", back)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            Field(draft.name, { value -> change { it.copy(name = value) } }, "Course name", Modifier.fillMaxWidth(), size = 28)
-            Field(draft.layout, { value -> change { it.copy(layout = value) } }, "Layout name", Modifier.fillMaxWidth())
+            Field(draft.name, { value -> change { it.copy(name = value) } }, "Course name", Modifier.fillMaxWidth(), size = 28,
+                options = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next), actions = KeyboardActions(onNext = { layoutFocus.requestFocus() }))
+            Field(draft.layout, { value -> change { it.copy(layout = value) } }, "Layout name", Modifier.fillMaxWidth().focusRequester(layoutFocus),
+                actions = KeyboardActions(onDone = { focusManager.clearFocus() }))
         }
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(HoleColors[4].copy(alpha = .5f)).padding(14.dp)) {
@@ -115,7 +126,7 @@ private const val CourseInstructions = """Read the attached disc golf course sco
                     }
                     Field(book.importNote, { value -> store.change { it.copy(importNote = value) } }, "Optional note, e.g. blue tees", Modifier.fillMaxWidth(), singleLine = false)
                     if (!state.modelReady && !showCodex) QuietAction("Connect Codex") { showCodex = true }
-                    Action(if (preparing) "Preparing images…" else if (state.busy) "Reading course…" else "Read course", Modifier.fillMaxWidth().padding(top = 10.dp), enabled = !busy && state.modelReady, action = ::readImages)
+                    if (state.modelReady) Action(if (preparing) "Preparing images…" else if (state.busy) "Reading course…" else "Read course", Modifier.fillMaxWidth().padding(top = 10.dp), enabled = !busy, action = ::readImages)
                     if (state.busy) QuietAction("Stop reading", action = cloud::stop)
                     if (imported) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Course read. Check the pars below.", Modifier.weight(1f), fontSize = 15.sp)

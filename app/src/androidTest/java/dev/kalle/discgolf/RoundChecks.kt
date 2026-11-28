@@ -9,14 +9,23 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.File
+import androidx.activity.compose.setContent
+import android.webkit.WebView
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Uses the real rendered Compose app and isolated emulator data. No production demo records. */
 class RoundChecks : Instrumentation() {
     private var passed = 0
     private var gallery = false
-    override fun onCreate(arguments: Bundle?) { gallery = arguments?.getString("gallery") == "true"; super.onCreate(arguments); start() }
+    private var cleanup = false
+    private var mapOnly = false
+    override fun onCreate(arguments: Bundle?) { mapOnly = arguments?.getString("map") == "true"; gallery = arguments?.getString("gallery") == "true"; cleanup = arguments?.getString("cleanup") == "true"; super.onCreate(arguments); start() }
     override fun onStart() {
-        try { checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
+        try { if (mapOnly) mapChecks() else if (cleanup) cleanupChecks() else checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
         catch (e: Throwable) { capture("failure"); finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\nFAILED after $passed: ${e.stackTraceToString()}\n") }) }
     }
     private fun check(label: String, value: Boolean) { require(value) { label }; passed++; sendStatus(0, Bundle().apply { putString("stream", "PASS $label\n") }) }
@@ -42,18 +51,80 @@ class RoundChecks : Instrumentation() {
         waitForIdleSync(); runCatching { uiAutomation.waitForIdle(400,3000) }
     }
     private fun text(label: String, value: String) {
+        tap(label)
         await(label) { find(label) != null }
-        var node = find(label)
-        if (node?.isEditable != true) {
-            fun editable(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-                if (n?.isEditable == true) return n
-                if (n != null) for (i in 0 until n.childCount) editable(n.getChild(i))?.let { return it }
-                return null
-            }
-            node = editable(node)
-        }
+        val node = editableFor(label)
         require(node?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }) == true)
         waitForIdleSync()
+    }
+    private fun editableFor(label: String): AccessibilityNodeInfo? {
+        var node = find(label)
+        while (node != null) {
+            if (node.isEditable) return node
+            node = node.parent
+        }
+        return null
+    }
+    private fun mapChecks() {
+        val activity = launch()
+        var selected: Point? = null
+        runOnMainSync { activity.setContent { DiscTheme { MapPicker(Point(59.8,17.6), { selected = it }, {}) } } }
+        var web: WebView? = null
+        fun findWeb(v: View): WebView? { if (v is WebView) return v; if (v is ViewGroup) for (i in 0 until v.childCount) findWeb(v.getChildAt(i))?.let { return it }; return null }
+        await("WebView attached") { runOnMainSync { web = WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull(::findWeb) }; web != null }
+        fun js(script: String): String {
+            val latch = CountDownLatch(1); var result = "null"
+            runOnMainSync { web!!.evaluateJavascript(script) { result = it; latch.countDown() } }
+            require(latch.await(5,TimeUnit.SECONDS)); return result
+        }
+        await("Map document ready") { js("document.readyState") == "\"complete\"" }
+        val diagnostic = js("JSON.stringify({height:document.getElementById('map').clientHeight,width:document.getElementById('map').clientWidth,innerHeight:innerHeight,body:document.body.innerHTML.length,pin:document.querySelector('.pin').getBoundingClientRect().toJSON()})")
+        sendStatus(0, Bundle().apply { putString("stream", "MAP $diagnostic\n") })
+        check("Map has a visible viewport", js("document.getElementById('map').clientHeight > 100") == "true")
+        capture("09-map-ready")
+        val before = js("JSON.stringify(center)")
+        val bounds = Rect(); runOnMainSync { web!!.getGlobalVisibleRect(bounds) }
+        shell("input tap ${bounds.centerX()+100} ${bounds.centerY()-100}")
+        check("Tapping map changes the course point", js("JSON.stringify(center)") != before)
+        tap("Use this location")
+        check("Use location returns the selected point", selected != null && selected != Point(59.8,17.6))
+        runOnMainSync { activity.finish() }
+    }
+    private fun cleanupChecks() {
+        val a = Player("a", "Kalle"); val b = Player("b", "Maja")
+        val course = Course("course", "Lunsen", "Yellow tees", listOf(3,4,3))
+        ScoreStore(targetContext).change { Book(courses = listOf(course, course.copy(id="other", name="Stadsskogen", layout="Long layout name")), players=listOf(a,b), lastCourse=course.id, lastPlayers=listOf("a","b")) }
+        targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
+        val activity = launch()
+        tap("Tap to start"); capture("cleanup-01-normal")
+        tap("Choose a player"); tap("NEW PLAYER")
+        await("New player field focused") { editableFor("Player name")?.isFocused == true }
+        shell("input text Nora")
+        await("Typed new player") { activity.store.book.players.any { it.name == "Nora" } }
+        capture("cleanup-02-keyboard")
+        require(editableFor("Player name")?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true)
+        await("Name entry completed") { find("Player name") == null }
+        check("New player gets focus and accepts typing", activity.store.book.active!!.players.size == 3)
+        tap("Choose a player"); tap("NEW PLAYER")
+        await("Second new player focused") { editableFor("Player name")?.isFocused == true }
+        shell("input text Sam")
+        await("Second name typed") { activity.store.book.players.any { it.name == "Sam" } }
+        require(editableFor("Player name")?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true)
+        await("Second name completed") { find("Player name") == null }
+        check("Adding the next player stays in the round", activity.store.book.active!!.players.size == 4)
+        capture("cleanup-03-four-players")
+        shell("wm size 864x1536")
+        SystemClock.sleep(800); waitForIdleSync(); capture("cleanup-04-compact")
+        check("Compact keeps totals and Next Hole accessible", find("Next Hole") != null && find("Kalle: total 3, E to par") != null && find("Sam: total 3, E to par") != null)
+        tap("Round settings"); tap("End & keep scores")
+        await("Ended round") { activity.store.book.active == null }
+        val partial = activity.store.book.rounds.single()
+        check("Early end keeps only played holes in history", partial.recorded == setOf(0) && partial.scores["a"] == listOf(3,null,null) && partial.finished == null)
+        check("Partial history does not change complete-round averages", stats("a", activity.store.book.rounds).rounds == 0)
+        tap("Tap to start")
+        check("A new course can start after early end", activity.store.book.active != null)
+        shell("wm size 1080x2340")
+        runOnMainSync { activity.finish() }
     }
     private fun swipe(left: Boolean) {
         val r = Rect(); uiAutomation.rootInActiveWindow.getBoundsInScreen(r)
@@ -131,7 +202,7 @@ class RoundChecks : Instrumentation() {
         text("Player name","Kalle Updated")
         check("Profile name edits persist in place",activity.store.book.players.first { it.id=="a" }.name=="Kalle Updated")
         capture("05-player")
-        shell("input keyevent 4"); tap("Courses")
+        tap("Back"); tap("Courses")
         // First matching course edit is enough; course title is shared by two layouts.
         tap("Edit Stadsskogen")
         await("Course editor") { find("Course name")!=null }

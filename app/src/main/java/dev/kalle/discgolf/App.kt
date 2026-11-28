@@ -21,6 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -121,12 +123,8 @@ import java.util.Locale
                             Notice(message, "Location settings") { activity.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                         } }
                         val others = book.courses.filterNot { it.id == suggested?.id }
-                        items(others.chunked(2)) { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                row.forEach { c -> Box(Modifier.weight(1f)) { CourseTile(c, book, false,
-                                    { if (round == null) { store.start(c); screen = "round" } else screen = "round" }, { edit(c) }, round == null) } }
-                                if (row.size == 1) Spacer(Modifier.weight(1f))
-                            }
+                        items(others, key = { it.id }) { c ->
+                            CourseTile(c, book, false, { if (round == null) { store.start(c); screen = "round" } else screen = "round" }, { edit(c) }, round == null)
                         }
                         item { Action(if (book.draft != null) "Continue course setup" else "Add course", Modifier.fillMaxWidth()) { edit(null) } }
                     }
@@ -139,7 +137,7 @@ import java.util.Locale
                                 Row(Modifier.fillMaxWidth().clickable { playerId = p.id }.padding(vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(p.name.ifBlank { "New player" }, fontSize = 23.sp, fontWeight = FontWeight.Medium)
-                                        Text(if (s.rounds == 0) "No rounds yet" else "${s.rounds} rounds · ${s.birdies} birdies", Modifier.padding(top = 5.dp), fontSize = 15.sp, color = Quiet)
+                                        Text(if (s.rounds == 0) "No finished rounds" else "${s.rounds} rounds · ${s.birdies} birdies", Modifier.padding(top = 5.dp), fontSize = 15.sp, color = Quiet)
                                     }
                                     s.best?.let { Text(relativeText(it), fontSize = 28.sp, fontWeight = FontWeight.Medium) }
                                 }
@@ -163,19 +161,21 @@ import java.util.Locale
             Tool(Mark.More, "Edit ${c.name}", action = edit)
         }
         Text(c.layout, Modifier.padding(top = 3.dp, end = 12.dp), fontSize = 16.sp)
-        Text("${c.pars.size} holes · Par ${c.par}", Modifier.padding(top = 16.dp), fontSize = 15.sp, color = Quiet)
+        Text("${c.pars.size} holes · Par ${c.par}", Modifier.padding(top = if (large) 16.dp else 8.dp), fontSize = 15.sp, color = Quiet)
         if (large) Text(if (canStart) "Tap to start" else "Round in progress", Modifier.padding(top = 24.dp), fontSize = 16.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable fun Profile(player: Player, book: Book, rename: (String) -> Unit, history: (String) -> Unit, back: () -> Unit) {
+    val nameFocus = remember { FocusRequester() }
+    LaunchedEffect(player.id) { if (player.name.isBlank()) nameFocus.requestFocus() }
     PageHeader("Players", back)
     LazyColumn(contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        item { Field(player.name, rename, "Player name", Modifier.fillMaxWidth(), size = 30) }
+        item { Field(player.name, rename, "Player name", Modifier.fillMaxWidth().focusRequester(nameFocus), size = 30) }
         val s = stats(player.id, book.rounds)
         item {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Stat(s.rounds.toString(), "Rounds")
+                Stat(s.rounds.toString(), "Finished")
                 Stat(s.average?.let { "%.1f".format(it) } ?: "—", "Avg. strokes")
                 Stat(s.best?.let(::relativeText) ?: "—", "Best to par")
             }
@@ -184,13 +184,13 @@ import java.util.Locale
                 Stat(s.eagles.toString(), "Eagles+"); Stat(s.birdies.toString(), "Birdies"); Stat(s.pars.toString(), "Pars"); Stat(s.bogeys.toString(), "Bogeys+")
             }
         }
-        if (s.rounds == 0) item { Text("Finished rounds will appear here.", color = Quiet, fontSize = 17.sp) }
+        if (book.rounds.none { player.id in it.players }) item { Text("Finished rounds will appear here.", color = Quiet, fontSize = 17.sp) }
         items(book.rounds.asReversed().filter { player.id in it.players }, key = { it.id }) { r ->
             Column(Modifier.fillMaxWidth().clickable { history(r.id) }.padding(vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(r.course.name, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                        Text("${r.course.layout} · ${date(r.started)}", Modifier.padding(top = 5.dp), fontSize = 14.sp, color = Quiet)
+                        Text("${r.course.layout} · ${date(r.started)}" + if (r.finished == null) " · ${r.recorded.size}/${r.course.pars.size} holes" else "", Modifier.padding(top = 5.dp), fontSize = 14.sp, color = Quiet)
                     }
                     Text("${r.total(player.id)}  (${relativeText(r.relative(player.id))})", fontSize = 23.sp)
                 }
@@ -208,6 +208,7 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
     PageHeader(round.course.name, back)
     Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
         Text("${round.course.layout} · ${date(round.started)}", color = Quiet, fontSize = 16.sp)
+        if (round.finished == null) Text("${round.recorded.size} of ${round.course.pars.size} holes · partial round", Modifier.padding(top = 8.dp), color = Quiet, fontSize = 16.sp)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             round.players.forEach { id -> Column { Text(players.firstOrNull { it.id == id }?.name.orEmpty().ifBlank { "Player" }, fontSize = 17.sp); Text("${round.total(id)} (${relativeText(round.relative(id))})", fontSize = 22.sp, fontWeight = FontWeight.SemiBold) } }
         }

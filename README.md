@@ -19,6 +19,8 @@ All players start each hole on par. Tap minus or plus to adjust; Next Hole recor
 
 Before the first score, player names open the saved-player dropdown with NEW PLAYER and No player. The final row adds another player. Clear players has local Undo. A stroke adjustment or Next Hole locks the roster. Player names and statistics live in Players; finished rounds retain their original course layout even after course edits.
 
+New players open a focused name field with the keyboard ready; Done returns to the roster. Compact screens and larger groups keep a compact totals strip visible above the scrolling score controls. Round settings includes End & keep scores, which records the displayed hole and keeps a partial scorecard so another course can be started. Partial rounds show their recorded hole count and stay out of finished-round statistics.
+
 ## Courses and Codex
 
 Add course opens one page with course/layout names, 1–36 holes, individual pars, and location. Use current location or position the pin on the map. The map needs internet and uses OpenStreetMap tiles with attribution. Cancel preserves the old coordinates. Existing valid course edits save as you type; incomplete drafts are kept separately. Add course makes a new draft available in the overview.
