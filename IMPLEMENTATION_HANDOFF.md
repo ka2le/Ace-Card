@@ -1,0 +1,11 @@
+# Create-new-ui handoff
+
+Standalone Android project: `E:\Codex\Discgolf Score Keeper`. No host-alignment stage applies. The source references were inspected for interaction contracts: AIChat's OneSendScreen direct rows/creation, Readwing CollectionUi's top browse tabs and retained browsing, LEGO Robot ChatProtocol/ChatWorkbench/ChatCredentials/ChatLoginHandoff/ChatResponses, and One Breath / Cloud Breaker conventions.
+
+Required workflow: independent cleanup subagent using `C:\Users\kallek\.codex\skills\cleanup-ui\SKILL.md` and Kalle's UI requirements. Do not restart the pipeline or modify reference apps or skills. Preserve all task requirements and local data. Work only inside this repository. Use Git as the recovery/comparison point.
+
+User requirements: very quick disc golf scoring; saved-course GPS suggestion with last-layout preference; one-tap start with remembered players; name dropdown including NEW PLAYER / No player; clear and add-player row before first score; par defaults, always-visible player totals, large Next Hole and smaller previous control; horizontal swipes; course/layout/hole and cog at the top; bright pastel hole backgrounds with unlike neighbours; black/white details; Courses / Players overview tabs; profiles with history and stats; Add course with Codex image import and a single-page manual editor including count, name, location/current/map and per-hole pars. Map popup is explicitly permitted.
+
+Run: `build.ps1`, APK `dist/Discgolf.apk`. Android SDK: `C:\Users\kallek\AppData\Local\Android\Sdk`; JDK: `E:\Codex\BedtimePlayer\.tools\jdk\jdk-21.0.12.1+1`; Gradle cache: `E:\Codex\BedtimePlayer\.tools\gradle-home`. Emulator `emulator-5556` is the development surface; never install to the attached physical phone. Use adb / native instrumentation. Keep Android sign-in and live GPS/image inference verification limits honest; do not spend account credits merely for a design check.
+
+UI source: `App.kt`, `RoundScreen.kt`, `CourseEditor.kt`, `MapPicker.kt`, `Theme.kt`. Domain/state: `Model.kt`, `ScoreStore.kt`. Instrumentation: `RoundChecks.kt` with `-e gallery true` for 18-hole screenshot fixture mode. Final verification should be proportionate: build/JVM checks and one native pass, with a brief normal/compact/keyboard rendered check. Avoid broad repeated testing.

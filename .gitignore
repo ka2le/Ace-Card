@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+.idea/
+.signing/
+local.properties
+**/build/
+dist/*.apk
+verification/*.xml
+verification/*.log
