@@ -1,46 +1,95 @@
-# Discgolf Score Keeper
+<p align="center">
+  <img src="docs/images/ace-card.svg" width="112" alt="Ace Card icon">
+</p>
 
-A native Android app for quickly scoring a round. Kotlin, Jetpack Compose, Android 9+.
+<h1 align="center">Ace Card</h1>
 
-## Build and run
+<p align="center">Less tapping. More throwing.<br>A native Android scorecard for your next round of disc golf.</p>
+
+<p align="center">
+  <a href="https://github.com/ka2le/Ace-Card/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download-Android_APK-FFBF00?style=for-the-badge&logo=android&logoColor=141713"></a>
+  <img alt="Requires Android 9 or newer" src="https://img.shields.io/badge/Android-9%2B-141713?style=for-the-badge">
+  <img alt="Built with Kotlin and Jetpack Compose" src="https://img.shields.io/badge/Kotlin-Jetpack_Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white">
+</p>
+
+Ace Card keeps the group, the hole and the score within easy reach. Start with your usual players, adjust from par, and move on together. Courses, rounds and player history stay on your phone, ready when reception disappears.
+
+## Download and install
+
+**[Download the latest Ace Card APK](https://github.com/ka2le/Ace-Card/releases/latest/download/Ace-Card.apk)** · [All releases and checksums](https://github.com/ka2le/Ace-Card/releases)
+
+1. Download `Ace-Card.apk` on an Android phone running **Android 9 or later**.
+2. Open the download. If Android asks, allow your browser or file manager to **install unknown apps**, then tap **Install**.
+3. Open **Ace Card**, choose a course and tap **Start**.
+
+For updates, install the new APK over the existing app to keep your rounds. Uninstalling clears local data; Android backup and cloud sync are currently disabled. Published APKs use the project's existing development signing key, retained privately for update compatibility.
+
+## A scorecard made for the course
+
+- **Quick group scoring.** Everyone starts on par. Large minus/plus controls adjust throws; Next hole records the group together. Swipe between holes or jump from the scorecard.
+- **A familiar group, every round.** Saved players, remembered rosters, drag ordering, player profiles and finished-round statistics.
+- **Readable at a glance.** Big figures, soft hole colours and familiar rings and boxes for birdies, eagles and bogeys.
+- **Editable scorecards.** Live totals, inline corrections, partial rounds, history and Undo for deletions. Finished rounds retain the layout they were played on.
+- **Courses that fit your round.** Custom courses with 1–36 holes, individual pars, multiple layouts, favourites and optional nearby suggestions.
+- **An offline local catalog.** Sixteen researched courses around Uppsala, Knivsta, Sigtuna and northern Stockholm, with published pars and selectable routes for Domarringen and Ultuna. [Course sources and layout details](COURSE_SOURCES.md).
+- **Optional photo import.** Add course-sign or scorecard photos, connect through Continue with ChatGPT and explicitly ask Codex to read the course into an editable layout. Manual setup needs no account.
+
+## A look inside
+
+<p align="center">
+  <img src="docs/images/courses.png" width="280" alt="Ace Card course list with selectable Domarringen and Ultuna layouts">
+  &nbsp;&nbsp;
+  <img src="docs/images/scorecard.png" width="280" alt="Live scorecard with player totals, hole pars and coloured score marks">
+</p>
+
+## Your first round
+
+Choose a saved course and layout, or use **Add course** to create your own. Tap **Start**, choose the group, then adjust each player's score from par. Tap **Next hole** to record everyone's scores. Open **Scorecard** whenever you want to review totals or correct a throw; **Finish round** saves the completed card to History.
+
+You can end early and keep a partial round, return to a round in progress, or edit saved scores later. See the [full user guide](docs/USER_GUIDE.md) for roster changes, layouts, course editing and scorecard behaviour.
+
+## Offline use and permissions
+
+Scoring, saved courses, the bundled catalog, profiles and history work offline. There is no cloud sync. Location is optional and used for nearby courses and course positioning. The map loads OpenStreetMap tiles over the internet.
+
+Photo import is optional and needs internet and ChatGPT sign-in. Selected photos are sent only when you choose **Read course**; credentials are encrypted with Android Keystore. Live sign-in and image inference have not been verified end to end. Scores and custom courses are stored locally and are excluded from Android backup.
+
+## Build from source
+
+Built with **Kotlin**, **Jetpack Compose** and **Material 3**. Minimum SDK 28; compile/target SDK 36. Gradle 8.13 is included through the wrapper.
+
+### Prerequisites
+
+- JDK 21, with `JAVA_HOME` pointing to its installation.
+- Android SDK, including Android 36 and platform tools.
+- PowerShell for the build/install scripts, or Android Studio.
+
+Clone the repository and configure your SDK using `ANDROID_HOME` or an untracked `local.properties` file containing `sdk.dir=PATH_TO_YOUR_ANDROID_SDK`. Android Studio can also configure this when opening the project.
 
 ```powershell
+git clone https://github.com/ka2le/Ace-Card.git
+Set-Location Ace-Card
 .\build.ps1
+```
+
+The script runs the JVM tests and builds debug and optimized release APKs. The installable release is copied to `dist/Discgolf.apk`. A local development keystore is created in `.signing/` on the first build; keep it private and retain it for updates to your own builds. A self-built APK uses a different signing key from the downloadable release and cannot update an installation of that release.
+
+```powershell
+# Build just the debug APK for a quicker iteration
+.\build.ps1 -SkipChecks
+
+# Install the locally built APK to a selected ADB device
 .\install.ps1 -Device YOUR_DEVICE_SERIAL
 ```
 
-The installable APK is `dist/Discgolf.apk`. Android Studio can open this folder directly. The build script uses the existing JDK 21 and Gradle cache on this computer, or `JAVA_HOME` / `GRADLE_USER_HOME` elsewhere. Set the Android SDK in `local.properties`. Keep `.signing/debug.keystore` to retain update compatibility. No physical phone installation is performed by the development workflow.
+After the first build has created the local key, Android Studio can build the app directly. The package ID remains `dev.kalle.discgolf`, preserving compatibility with earlier local installations.
 
-## Playing
+### Checks
 
-Courses and Players use a compact overview inspired by Readwing. Tap a course to start immediately at hole 1 with the last group. When location is permitted, the nearest saved course is suggested; among nearby layouts the last played one wins. GPS matches courses you have added, rather than downloading a global course database. Without a usable location it falls back to the last course. Android requires its normal location permission once.
+`build.ps1` runs the JVM checks for scoring, persistence, course catalog migrations and researched layouts. Native instrumentation also lives in `app/src/androidTest`; use a dedicated emulator because those checks replace its app data with test fixtures. Historical device checks and their limits are recorded in [VERIFICATION.md](VERIFICATION.md).
 
-All players start each hole on par. Tap minus or plus to adjust; Next Hole records everyone at once. Swipe left to record and advance, swipe right or tap the back chevron to revisit a hole. The final hole has an explicit Finish round button. Totals include recorded holes and the current hole's displayed score. Assumed future holes are excluded. Each adjacent hole has a different pastel background, paired with its visible number.
+## Credits
 
-Before the first score, player names open the saved-player dropdown with NEW PLAYER and No player. The final row adds another player. Clear players has local Undo. A stroke adjustment or Next Hole locks the roster. Player names and statistics live in Players; finished rounds retain their original course layout even after course edits.
+Typography uses **Barlow** and **Barlow Condensed** by the Barlow Project Authors, bundled under the [SIL Open Font License](app/src/main/assets/licenses/barlow-OFL.txt). Map data is credited to [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Course data references and layout decisions are listed in [COURSE_SOURCES.md](COURSE_SOURCES.md).
 
-New players open a focused name field with the keyboard ready; Done returns to the roster. Compact screens and larger groups keep a compact totals strip visible above the scrolling score controls. Round settings includes End & keep scores, which records the displayed hole and keeps a partial scorecard so another course can be started. Partial rounds show their recorded hole count and stay out of finished-round statistics.
-
-## Courses and Codex
-
-Add course opens one page with course/layout names, 1–36 holes, individual pars, and location. Use current location or position the pin on the map. The map needs internet and uses OpenStreetMap tiles with attribution. Cancel preserves the old coordinates. Existing valid course edits save as you type; incomplete drafts are kept separately. Add course makes a new draft available in the overview.
-
-Add up to four photos of a scorecard or course sign. Connect Codex using Continue with ChatGPT, choose an available model, then explicitly Read course. Selected images are copied into app storage, bounded in size, oriented and scaled, then sent as Responses image content. The resulting JSON populates the same editable layout. Unreadable pars reject the import and preserve the draft; successful imports have Undo. GPS coordinates are never guessed from images. Manual setup needs no account.
-
-The integration adapts LEGO Robot's actual OAuth/PKCE flow, encrypted Android Keystore credential storage, model discovery, cancellation and bounded Responses parsing. It registers Discgolf as its own app; it does not read another app's credentials. A browser sign-in is required for live requests. The completed build does not imply that live account authorization or image inference has been verified.
-
-All courses, player profiles, rounds and drafts save atomically to local app storage. There is no cloud sync. App data is excluded from Android backup, and uninstalling clears it.
-
-## Development checks
-
-`build.ps1` runs focused JVM checks and builds debug and optimized release APKs. Native emulator checks exercise one-tap start, all-par recording, player changes, clear/Undo, score edits, swipe/back navigation, relaunch persistence, finishing, profiles, direct course edits and map cancellation.
-
-```powershell
-# Use the same JDK/cache environment as build.ps1
-.\gradlew.bat assembleDebugAndroidTest
-adb -s EMULATOR_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s EMULATOR_SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s EMULATOR_SERIAL shell am instrument -w dev.kalle.discgolf.test/dev.kalle.discgolf.RoundChecks
-```
-
-Instrumentation seeds isolated fixture courses and players on the chosen emulator. These are not shipped as production courses. Rendered evidence and final verification limits are recorded in `VERIFICATION.md`.
+Found a problem or have an idea? [Open an issue](https://github.com/ka2le/Ace-Card/issues).

@@ -8,3 +8,20 @@ local.properties
 dist/*.apk
 verification/*.xml
 verification/*.log
+
+# Local attachments, design experiments and generated verification evidence
+.codex-attachments/
+Claude outputs/
+design/
+/verification/
+desktop.ini
+.folder.ico
+
+# Distribution files are attached to GitHub Releases
+/dist/
+*.apk
+*.aab
+*.jks
+*.keystore
+.env
+.env.*

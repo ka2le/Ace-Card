@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
     fun hasLocation() = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     fun locate() {
         locationError = null
+        location = null; accuracy = Float.MAX_VALUE
         if (!hasLocation()) { locationError = "Location access is off. Allow location to find your course, or choose a course below."; return }
         stopLocation(); locating = true
         val manager = getSystemService(LocationManager::class.java)

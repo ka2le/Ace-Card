@@ -1,0 +1,146 @@
+{
+  "layouts": [
+    {
+      "course": "ultuna",
+      "id": "default",
+      "pars": [
+        3,
+        3,
+        4,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3
+      ],
+      "par": 57,
+      "source": "https://www-static.uppsalafrisbee.se/wp-content/uploads/2026/06/CADDIE-BOOK_ULTUNA_2026_JUNI.pdf"
+    },
+    {
+      "course": "ultuna",
+      "id": "original-x",
+      "pars": [
+        3,
+        3,
+        4,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "par": 63,
+      "source": "https://www-static.uppsalafrisbee.se/wp-content/uploads/2026/06/CADDIE-BOOK_ULTUNA_2026_JUNI.pdf"
+    },
+    {
+      "course": "ultuna",
+      "id": "competition",
+      "pars": [
+        3,
+        4,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3
+      ],
+      "par": 58,
+      "source": "https://www-static.uppsalafrisbee.se/wp-content/uploads/2026/06/CADDIE-BOOK_ULTUNA_2026_JUNI.pdf"
+    },
+    {
+      "course": "ultuna",
+      "id": "competition-x",
+      "pars": [
+        3,
+        4,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "par": 64,
+      "source": "https://www-static.uppsalafrisbee.se/wp-content/uploads/2026/06/CADDIE-BOOK_ULTUNA_2026_JUNI.pdf"
+    },
+    {
+      "course": "domarringen",
+      "id": "default",
+      "pars": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "par": 27,
+      "source": "https://www-static.uppsalafrisbee.se/wp-content/uploads/2026/03/CADDIEBOOK_DOMARRINGEN_2025-1.pdf"
+    },
+    {
+      "course": "domarringen",
+      "id": "black",
+      "pars": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "par": 27,
+      "source": "https://www-static.uppsalafrisbee.se/wp-content/uploads/2026/03/CADDIEBOOK_DOMARRINGEN_2025-1.pdf"
+    }
+  ]
+}

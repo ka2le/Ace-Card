@@ -1,0 +1,419 @@
+{
+  "retrieved": "2026-11-29",
+  "layouts": [
+    {
+      "courseId": "uppland-sigtuna",
+      "layout": "Main",
+      "holes": 9,
+      "par": 27,
+      "source": "https://udisc.com/courses/sigtuna-discgolfpark-b4P0",
+      "scorecard": [
+        {
+          "hole": 1,
+          "par": 3
+        },
+        {
+          "hole": 2,
+          "par": 3
+        },
+        {
+          "hole": 3,
+          "par": 3
+        },
+        {
+          "hole": 4,
+          "par": 3
+        },
+        {
+          "hole": 5,
+          "par": 3
+        },
+        {
+          "hole": 6,
+          "par": 3
+        },
+        {
+          "hole": 7,
+          "par": 3
+        },
+        {
+          "hole": 8,
+          "par": 3
+        },
+        {
+          "hole": 9,
+          "par": 3
+        }
+      ]
+    },
+    {
+      "courseId": "uppland-balsta",
+      "layout": "Blue 2024",
+      "holes": 18,
+      "par": 60,
+      "source": "https://udisc.com/courses/balsta-frisbeegolfbana-msQ8",
+      "scorecard": [
+        {
+          "hole": 1,
+          "par": 3
+        },
+        {
+          "hole": 2,
+          "par": 3
+        },
+        {
+          "hole": 3,
+          "par": 3
+        },
+        {
+          "hole": 4,
+          "par": 3
+        },
+        {
+          "hole": 5,
+          "par": 3
+        },
+        {
+          "hole": 6,
+          "par": 3
+        },
+        {
+          "hole": 7,
+          "par": 3
+        },
+        {
+          "hole": 8,
+          "par": 4
+        },
+        {
+          "hole": 9,
+          "par": 3
+        },
+        {
+          "hole": 10,
+          "par": 4
+        },
+        {
+          "hole": 11,
+          "par": 5
+        },
+        {
+          "hole": 12,
+          "par": 4
+        },
+        {
+          "hole": 13,
+          "par": 3
+        },
+        {
+          "hole": 14,
+          "par": 3
+        },
+        {
+          "hole": 15,
+          "par": 3
+        },
+        {
+          "hole": 16,
+          "par": 4
+        },
+        {
+          "hole": 17,
+          "par": 3
+        },
+        {
+          "hole": 18,
+          "par": 3
+        }
+      ]
+    },
+    {
+      "courseId": "uppland-bro",
+      "layout": "Bro Main 18 Hål",
+      "holes": 18,
+      "par": 61,
+      "source": "https://udisc.com/courses/bro-discgolf-XRUA",
+      "scorecard": [
+        {
+          "hole": 1,
+          "par": 3
+        },
+        {
+          "hole": 2,
+          "par": 3
+        },
+        {
+          "hole": 3,
+          "par": 4
+        },
+        {
+          "hole": 4,
+          "par": 3
+        },
+        {
+          "hole": 5,
+          "par": 4
+        },
+        {
+          "hole": 6,
+          "par": 3
+        },
+        {
+          "hole": 7,
+          "par": 3
+        },
+        {
+          "hole": 8,
+          "par": 3
+        },
+        {
+          "hole": 9,
+          "par": 5
+        },
+        {
+          "hole": 10,
+          "par": 5
+        },
+        {
+          "hole": 11,
+          "par": 3
+        },
+        {
+          "hole": 12,
+          "par": 4
+        },
+        {
+          "hole": 13,
+          "par": 3
+        },
+        {
+          "hole": 14,
+          "par": 3
+        },
+        {
+          "hole": 15,
+          "par": 3
+        },
+        {
+          "hole": 16,
+          "par": 3
+        },
+        {
+          "hole": 17,
+          "par": 3
+        },
+        {
+          "hole": 18,
+          "par": 3
+        }
+      ]
+    },
+    {
+      "courseId": "uppland-angsjo",
+      "layout": "Main",
+      "holes": 9,
+      "par": 27,
+      "source": "https://udisc.com/courses/aengsjoe-multi-golf-park-0zGg",
+      "scorecard": [
+        {
+          "hole": 1,
+          "par": 3
+        },
+        {
+          "hole": 2,
+          "par": 3
+        },
+        {
+          "hole": 3,
+          "par": 3
+        },
+        {
+          "hole": 4,
+          "par": 3
+        },
+        {
+          "hole": 5,
+          "par": 3
+        },
+        {
+          "hole": 6,
+          "par": 3
+        },
+        {
+          "hole": 7,
+          "par": 3
+        },
+        {
+          "hole": 8,
+          "par": 3
+        },
+        {
+          "hole": 9,
+          "par": 3
+        }
+      ]
+    },
+    {
+      "courseId": "uppland-sollentuna",
+      "layout": "Main",
+      "holes": 18,
+      "par": 57,
+      "source": "https://udisc.com/courses/sollentuna-discgolfbana-3MGR",
+      "scorecard": [
+        {
+          "hole": 1,
+          "par": 3
+        },
+        {
+          "hole": 2,
+          "par": 3
+        },
+        {
+          "hole": 3,
+          "par": 3
+        },
+        {
+          "hole": 4,
+          "par": 4
+        },
+        {
+          "hole": 5,
+          "par": 3
+        },
+        {
+          "hole": 6,
+          "par": 3
+        },
+        {
+          "hole": 7,
+          "par": 3
+        },
+        {
+          "hole": 8,
+          "par": 3
+        },
+        {
+          "hole": 9,
+          "par": 3
+        },
+        {
+          "hole": 10,
+          "par": 3
+        },
+        {
+          "hole": 11,
+          "par": 3
+        },
+        {
+          "hole": 12,
+          "par": 3
+        },
+        {
+          "hole": 13,
+          "par": 3
+        },
+        {
+          "hole": 14,
+          "par": 3
+        },
+        {
+          "hole": 15,
+          "par": 3
+        },
+        {
+          "hole": 16,
+          "par": 3
+        },
+        {
+          "hole": 17,
+          "par": 3
+        },
+        {
+          "hole": 18,
+          "par": 5
+        }
+      ]
+    },
+    {
+      "courseId": "uppland-jarva",
+      "layout": "Main 1-18 Short Tees",
+      "holes": 18,
+      "par": 56,
+      "source": "https://udisc.com/courses/jaerva-discgolf-park-xgc5",
+      "scorecard": [
+        {
+          "hole": 1,
+          "par": 3
+        },
+        {
+          "hole": 2,
+          "par": 3
+        },
+        {
+          "hole": 3,
+          "par": 3
+        },
+        {
+          "hole": 4,
+          "par": 3
+        },
+        {
+          "hole": 5,
+          "par": 3
+        },
+        {
+          "hole": 6,
+          "par": 3
+        },
+        {
+          "hole": 7,
+          "par": 3
+        },
+        {
+          "hole": 8,
+          "par": 3
+        },
+        {
+          "hole": 9,
+          "par": 3
+        },
+        {
+          "hole": 10,
+          "par": 3
+        },
+        {
+          "hole": 11,
+          "par": 4
+        },
+        {
+          "hole": 12,
+          "par": 3
+        },
+        {
+          "hole": 13,
+          "par": 3
+        },
+        {
+          "hole": 14,
+          "par": 3
+        },
+        {
+          "hole": 15,
+          "par": 3
+        },
+        {
+          "hole": 16,
+          "par": 3
+        },
+        {
+          "hole": 17,
+          "par": 4
+        },
+        {
+          "hole": 18,
+          "par": 3
+        }
+      ]
+    }
+  ]
+}

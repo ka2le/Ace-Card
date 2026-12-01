@@ -23,9 +23,14 @@ class RoundChecks : Instrumentation() {
     private var gallery = false
     private var cleanup = false
     private var mapOnly = false
-    override fun onCreate(arguments: Bundle?) { mapOnly = arguments?.getString("map") == "true"; gallery = arguments?.getString("gallery") == "true"; cleanup = arguments?.getString("cleanup") == "true"; super.onCreate(arguments); start() }
+    private var overviewOnly = false
+    private var historyOnly = false
+    private var catalogOnly = false
+    private var parsOnly = false
+    private var layoutsOnly = false
+    override fun onCreate(arguments: Bundle?) { layoutsOnly = arguments?.getString("layouts") == "true"; parsOnly = arguments?.getString("pars") == "true"; catalogOnly = arguments?.getString("catalog") == "true"; historyOnly = arguments?.getString("history") == "true"; overviewOnly = arguments?.getString("overview") == "true"; mapOnly = arguments?.getString("map") == "true"; gallery = arguments?.getString("gallery") == "true"; cleanup = arguments?.getString("cleanup") == "true"; super.onCreate(arguments); start() }
     override fun onStart() {
-        try { if (mapOnly) mapChecks() else if (cleanup) cleanupChecks() else checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
+        try { if (layoutsOnly) layoutChecks() else if (parsOnly) parsChecks() else if (catalogOnly) catalogChecks() else if (historyOnly) historyChecks() else if (overviewOnly) overviewChecks() else if (mapOnly) mapChecks() else if (cleanup) cleanupChecks() else checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
         catch (e: Throwable) { capture("failure"); finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\nFAILED after $passed: ${e.stackTraceToString()}\n") }) }
     }
     private fun check(label: String, value: Boolean) { require(value) { label }; passed++; sendStatus(0, Bundle().apply { putString("stream", "PASS $label\n") }) }
@@ -35,6 +40,8 @@ class RoundChecks : Instrumentation() {
         error("Timed out: $label")
     }
     private fun find(text: String): AccessibilityNodeInfo? {
+        // Refresh Compose nodes after IME/recomposition instead of reusing detached field entries.
+        if (android.os.Build.VERSION.SDK_INT >= 33) uiAutomation.clearCache()
         fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
             if (node.text?.toString() == text || node.contentDescription?.toString() == text) return node
@@ -44,10 +51,11 @@ class RoundChecks : Instrumentation() {
         return walk(uiAutomation.rootInActiveWindow)
     }
     private fun tap(text: String) {
-        await(text) { find(text) != null }
-        var node = find(text)
-        while (node != null && !node.isClickable) node = node.parent
-        require(node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) { "Cannot click $text" }
+        await("Click $text") {
+            var node = find(text)
+            while (node != null && !node.isClickable) node = node.parent
+            node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        }
         waitForIdleSync(); runCatching { uiAutomation.waitForIdle(400,3000) }
     }
     private fun text(label: String, value: String) {
@@ -64,6 +72,164 @@ class RoundChecks : Instrumentation() {
             node = node.parent
         }
         return null
+    }
+    private fun layoutChecks() {
+        val dom = CourseCatalog.courses.first { it.id == "uppland-domarringen" }.copy(starred = true)
+        val ultuna = CourseCatalog.courses.first { it.id == "uppland-ultuna" }.copy(starred = true)
+        val player = Player("a", "Kalle")
+        ScoreStore(targetContext).change { Book(courses = listOf(dom, ultuna), players = listOf(player), lastPlayers = listOf(player.id),
+            catalogSeen = CourseCatalog.courses.map { it.id }.toSet()) }
+        targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
+        val activity = launch()
+        val store = activity.store
+        fun selected(id: String) = store.book.courses.first { it.id == id }
+        tap("Layout for Domarringen: Grön Slinga, 9 holes, par 27")
+        await("Domarringen layout menu") { find("Svart + Röbo, 18 holes, par 55") != null }
+        check("Domarringen menu shows each layout with hole count and total par", listOf("Grön Slinga, 9 holes, par 27", "Svart Slinga, 9 holes, par 27", "Grön + Röbo, 18 holes, par 55", "Svart + Röbo, 18 holes, par 55").all { find(it) != null })
+        capture("layouts-01-domarringen-menu")
+        shell("input keyevent 4")
+        check("Dismissing the dropdown preserves selection", selected(dom.id).layoutId == "default")
+        tap("Layout for Domarringen: Grön Slinga, 9 holes, par 27")
+        tap("Svart + Röbo, 18 holes, par 55")
+        check("Selecting a layout changes holes and pars without starting a round", selected(dom.id).pars.size == 18 && selected(dom.id).par == 55 && store.book.active == null)
+        tap("Layout for Domarringen: Svart + Röbo, 18 holes, par 55")
+        tap("Svart Slinga, 9 holes, par 27")
+        check("Switching back restores the nine hole layout", selected(dom.id).pars == List(9) { 3 })
+        tap("Layout for Ultuna: Originalslingan, 18 holes, par 57")
+        await("Ultuna layout menu") { find("Tävlingsslingan + X, 20 holes, par 64") != null }
+        check("Ultuna menu shows both routes and their X hole versions", listOf("Originalslingan, 18 holes, par 57", "Tävlingsslingan, 18 holes, par 58", "Originalslingan + X, 20 holes, par 63", "Tävlingsslingan + X, 20 holes, par 64").all { find(it) != null })
+        capture("layouts-02-ultuna-menu")
+        tap("Tävlingsslingan + X, 20 holes, par 64")
+        capture("layouts-03-selected")
+        check("Course selection survives storage reload", ScoreStore(targetContext).book.courses.first { it.id == ultuna.id }.layoutId == "competition-x")
+        tap("Start Ultuna, Tävlingsslingan + X")
+        check("Start uses the selected layout and group", store.book.active!!.course.pars.size == 20 && store.book.active!!.players == listOf("a"))
+        tap("Fewer strokes for Kalle"); tap("Next hole")
+        val round = store.book.active!!
+        tap("Round settings"); tap("Edit course")
+        tap("Layout for Ultuna: Tävlingsslingan + X, 20 holes, par 64")
+        tap("Originalslingan, 18 holes, par 57")
+        tap("Raise par for hole 1")
+        check("Editing a different layout preserves the round being played", store.book.active == round)
+        tap("Layout for Ultuna: Originalslingan, 18 holes, par 58")
+        tap("Tävlingsslingan + X, 20 holes, par 64")
+        tap("Back")
+        await("Editor returned to scorecard") { find("Course layout") == null && find("Layout name") == null }
+        tap("Back")
+        await("Returned to hole") { find("Round settings") != null }
+        tap("Round settings"); tap("Courses"); tap("End round")
+        check("Ended round retains selected layout and scores", store.book.rounds.single().course.layoutId == "competition-x" && store.book.rounds.single().score("a",0) == 2)
+        tap("Layout for Ultuna: Tävlingsslingan + X, 20 holes, par 64")
+        tap("Originalslingan, 18 holes, par 58")
+        check("Per layout par edits persist independently", selected(ultuna.id).pars[0] == 4 && selected(ultuna.id).pars.size == 18)
+        tap("Edit Ultuna"); tap("Add layout")
+        await("Layout name focused") { editableFor("Layout name")?.isFocused == true }
+        text("Layout name", "Practice")
+        hideKeyboard(activity); SystemClock.sleep(600)
+        reveal("18 holes"); tap("18 holes")
+        check("New layout inherits course location and name", store.book.draft!!.point == ultuna.point && store.book.draft!!.name == "Ultuna" && store.book.draft!!.availableLayouts.size == 5)
+        reveal("Use these pars"); tap("Use these pars")
+        await("Custom layout saved") { selected(ultuna.id).layout == "Practice" && selected(ultuna.id).parsVerified }
+        check("New layout saves alongside the researched routes", selected(ultuna.id).layout == "Practice" && selected(ultuna.id).availableLayouts.size == 5)
+        capture("layouts-04-custom")
+        runOnMainSync { activity.finish() }; waitForIdleSync()
+    }
+    private fun overviewChecks() {
+        val a = Player("a", "Kalle"); val b = Player("b", "Maja")
+        val course = Course("course", "Lunsen", "Yellow tees", List(9) { 3 })
+        val other = Course("other", "Stadsskogen", "Short", List(9) { if (it == 0) 4 else 3 })
+        var previous = Round(course=other, players=listOf("a","b")).withScore("a",-1)
+        repeat(8) { previous = previous.next() }; previous = previous.finish()
+        ScoreStore(targetContext).change { Book(catalogSeen=CourseCatalog.courses.map { it.id }.toSet(), courses=listOf(course,other), players=listOf(a,b), rounds=listOf(previous), lastCourse=course.id, lastPlayers=listOf("a","b")) }
+        targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
+        val activity = launch()
+        await("Course buttons") { find("Start Stadsskogen, Short") != null }
+        val body = Rect(); find("Lunsen")!!.getBoundsInScreen(body)
+        shell("input tap ${body.centerX()} ${body.centerY()}"); SystemClock.sleep(300)
+        check("Course bodies do not start rounds",activity.store.book.active == null)
+        val first = Rect(); find("Start Lunsen, Yellow tees")!!.getBoundsInScreen(first)
+        val second = Rect(); find("Start Stadsskogen, Short")!!.getBoundsInScreen(second)
+        check("Every course has the same start button presentation",first.width()==second.width() && first.height()==second.height())
+        capture("live-course-01-uniform-list")
+        tap("Start Stadsskogen, Short")
+        tap("Fewer strokes for Kalle"); tap("Next hole")
+        val before = activity.store.book.active!!
+        tap("Round settings"); tap("Edit course")
+        tap("Raise par for hole 1")
+        await("Live par edit applied") { activity.store.book.active!!.course.pars[0] == 5 }
+        val updated = activity.store.book.active!!
+        check("Par edits update the active round immediately",updated.score("a",0)==4 && updated.score("b",0)==5)
+        check("A birdie stays a birdie and total throws recalculate",updated.relative("a")==before.relative("a") && updated.total("a")==before.total("a")+1)
+        check("Unplayed holes remain unplayed",updated.scores["a"]!![1]==null && updated.scores["b"]!![1]==null)
+        check("Completed scorecards keep their saved course",activity.store.book.rounds.single().course.pars[0]==4 && activity.store.book.rounds.single().score("a",0)==3)
+        capture("live-course-02-editing")
+        tap("Back")
+        await("Updated scorecard") { find("Hole 1: par changed from 4 to 5") != null }
+        check("Leaving the editor returns to highlighted scorecard",find("Kalle, hole 1: 4, birdie, adjusted after par changed from 4 to 5") != null)
+        check("Par change markers survive loading saved scores",ScoreStore(targetContext).book.active!!.parChanges==mapOf(0 to 4))
+        capture("live-course-03-highlighted-scorecard")
+        tap("Back"); tap("Round settings"); tap("Courses")
+        await("One-tap switch") { find("Stop current round and start Lunsen, Yellow tees") != null }
+        fun count(node: AccessibilityNodeInfo?): Int {
+            if (node == null) return 0
+            return (if (node.text?.toString()=="Stadsskogen") 1 else 0) + (0 until node.childCount).sumOf { count(node.getChild(it)) }
+        }
+        check("The active course appears once in the course list",count(uiAutomation.rootInActiveWindow)==1 && find("End round")!=null)
+        capture("live-course-04-active-list")
+        tap("Stop current round and start Lunsen, Yellow tees")
+        await("Switched course") { activity.store.book.active?.course?.id == course.id }
+        val saved = activity.store.book.rounds.last()
+        check("One tap stops the old round and starts the chosen course",saved.id==before.id && saved.score("a",0)==4 && saved.parChanges==mapOf(0 to 4) && activity.store.book.active!!.players==listOf("a","b"))
+        tap("Round settings"); tap("Courses"); tap("End round")
+        check("The active course end link still keeps scores",activity.store.book.active==null && activity.store.book.rounds.size==3)
+        tap("Edit Lunsen"); tap("18 holes"); tap("9 holes")
+        check("Nine-hole selection stays direct",activity.store.book.draft!!.pars.size==9)
+        tap("Back"); tap("+ Add course")
+        await("New course name focused") { editableFor("Course name")?.isFocused==true }
+        check("New courses still default to nine holes",activity.store.book.draft!!.pars.size==9)
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+        // Existing installations may have a saved course revision that did not affect the old active snapshot.
+        val savedRevision = course.copy(pars=List(9) { if (it==0) 4 else 3 })
+        ScoreStore(targetContext).change { Book(catalogSeen=CourseCatalog.courses.map { it.id }.toSet(), courses=listOf(savedRevision), players=listOf(a,b),
+            active=Round(course=course,players=listOf("a","b")).withScore("a",-1).next()) }
+        val restored = launch()
+        tap("Continue round"); tap("Round settings"); tap("Edit course")
+        await("Saved revision applied") { restored.store.book.active!!.course.pars[0]==4 }
+        check("Editing uses the latest saved course rather than reverting it",restored.store.book.courses.single().pars[0]==4 && restored.store.book.active!!.score("a",0)==3)
+        runOnMainSync { restored.finish() }
+    }
+    private fun historyChecks() {
+        val a = Player("a","Kalle"); val b = Player("b","Olle")
+        val course = Course("course","Dommarhagen","Standard",List(9) { 3 })
+        val other = course.copy(id="other",name="Another course")
+        val partial = Round(course=course,players=listOf("a","b")).next().next().commit()
+        var complete = Round(course=other,players=listOf("a","b"))
+        repeat(8) { complete=complete.next() }; complete=complete.finish()
+        val active = Round(course=other,players=listOf("a","b"))
+        ScoreStore(targetContext).change { Book(catalogSeen=CourseCatalog.courses.map { it.id }.toSet(), courses=listOf(course,other),players=listOf(a,b),rounds=listOf(complete,partial),active=active) }
+        targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
+        val activity = launch()
+        tap("History"); tap("Dommarhagen")
+        tap("Kalle, hole 4: unplayed"); tap("Record par")
+        await("New par entered") { activity.store.book.rounds.last().scores["a"]!![3]==3 }
+        check("Unplayed saved scores accept par without filling other players",activity.store.book.rounds.last().scores["b"]!![3]==null && activity.store.book.rounds.last().recorded==setOf(0,1,2))
+        tap("Close score adjustment"); tap("Olle, hole 4: unplayed"); tap("More strokes for Olle on hole 4")
+        await("Hole recorded") { activity.store.book.rounds.last().recorded.contains(3) }
+        check("Completing a saved hole updates totals and played count",activity.store.book.rounds.last().total("a")==12 && activity.store.book.rounds.last().total("b")==13)
+        check("New saved scores survive reload",ScoreStore(targetContext).book.rounds.last().scores["b"]!![3]==4)
+        tap("Close score adjustment"); capture("history-01-filled-hole")
+        tap("Round settings"); await("Delete menu rendered") { find("Delete round")!=null }; capture("history-02-delete-menu"); tap("Delete round")
+        await("Deleted round") { activity.store.book.rounds.size==1 && find("Undo")!=null }
+        check("Delete removes only the viewed saved round",activity.store.book.rounds.single().id==complete.id && activity.store.book.active!!.id==active.id)
+        capture("history-03-delete-undo")
+        tap("Undo")
+        await("Restored round") { activity.store.book.rounds.size==2 }
+        check("Undo restores the edited round at its previous position",activity.store.book.rounds.last().id==partial.id && activity.store.book.rounds.last().scores["b"]!![3]==4)
+        tap("Dommarhagen"); tap("Round settings"); tap("Delete round")
+        await("Deleted again") { activity.store.book.rounds.size==1 }
+        check("Deletion persists to disk",ScoreStore(targetContext).book.rounds.none { it.id==partial.id })
+        runOnMainSync { activity.finish() }
     }
     private fun mapChecks() {
         val activity = launch()
@@ -93,35 +259,52 @@ class RoundChecks : Instrumentation() {
     private fun cleanupChecks() {
         val a = Player("a", "Kalle"); val b = Player("b", "Maja")
         val course = Course("course", "Lunsen", "Yellow tees", listOf(3,4,3))
-        ScoreStore(targetContext).change { Book(courses = listOf(course, course.copy(id="other", name="Stadsskogen", layout="Long layout name")), players=listOf(a,b), lastCourse=course.id, lastPlayers=listOf("a","b")) }
+        ScoreStore(targetContext).change { Book(catalogSeen=CourseCatalog.courses.map { it.id }.toSet(), courses = listOf(course, course.copy(id="other", name="Stadsskogen", layout="Long layout name")), players=listOf(a,b), lastCourse=course.id, lastPlayers=listOf("a","b")) }
         targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
         val activity = launch()
-        tap("Tap to start"); capture("cleanup-01-normal")
-        tap("Choose a player"); tap("NEW PLAYER")
+        tap("Start round"); capture("cleanup-01-normal")
+        tap("+ Add player")
         await("New player field focused") { editableFor("Player name")?.isFocused == true }
         shell("input text Nora")
         await("Typed new player") { activity.store.book.players.any { it.name == "Nora" } }
         capture("cleanup-02-keyboard")
         require(editableFor("Player name")?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true)
-        await("Name entry completed") { find("Player name") == null }
+        await("Name entry completed") { find("Change Nora") != null }
         check("New player gets focus and accepts typing", activity.store.book.active!!.players.size == 3)
-        tap("Choose a player"); tap("NEW PLAYER")
+        tap("+ Add player")
         await("Second new player focused") { editableFor("Player name")?.isFocused == true }
         shell("input text Sam")
         await("Second name typed") { activity.store.book.players.any { it.name == "Sam" } }
         require(editableFor("Player name")?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true)
-        await("Second name completed") { find("Player name") == null }
+        await("Second name completed") { find("Change Sam") != null }
         check("Adding the next player stays in the round", activity.store.book.active!!.players.size == 4)
         capture("cleanup-03-four-players")
+        val sam = activity.store.book.players.first { it.name == "Sam" }.id
+        val from = Rect(); find("Sam")!!.getBoundsInScreen(from); val to = Rect(); find("Kalle")!!.getBoundsInScreen(to)
+        sendStatus(0, Bundle().apply { putString("stream", "DRAG from $from to $to\n") })
+        val down = SystemClock.uptimeMillis()
+        // Hold the row's free area, outside the player's separate chooser control.
+        val dragX = from.centerX() + 240
+        fun touch(action: Int, y: Int) {
+            val event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, dragX.toFloat(), y.toFloat(), 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            require(uiAutomation.injectInputEvent(event, true)); event.recycle()
+        }
+        touch(android.view.MotionEvent.ACTION_DOWN, from.centerY()); SystemClock.sleep(700)
+        capture("cleanup-drag-held")
+        for (k in 1..24) { touch(android.view.MotionEvent.ACTION_MOVE, from.centerY() + (to.centerY() - from.centerY() - 20) * k / 24); SystemClock.sleep(20) }
+        touch(android.view.MotionEvent.ACTION_UP, to.centerY() - 20); SystemClock.sleep(400); waitForIdleSync()
+        check("Holding and dragging a player reorders the group", activity.store.book.active!!.players.first() == sam && activity.store.book.active!!.players.size == 4)
+        capture("cleanup-03b-reordered")
         shell("wm size 864x1536")
         SystemClock.sleep(800); waitForIdleSync(); capture("cleanup-04-compact")
-        check("Compact keeps totals and Next Hole accessible", find("Next Hole") != null && find("Kalle: total 3, E to par") != null && find("Sam: total 3, E to par") != null)
+        check("Compact keeps totals and Next Hole accessible", find("Next hole") != null && find("Kalle: total 3, E to par") != null && find("Sam: total 3, E to par") != null)
         tap("Round settings"); tap("End & keep scores")
         await("Ended round") { activity.store.book.active == null }
         val partial = activity.store.book.rounds.single()
         check("Early end keeps only played holes in history", partial.recorded == setOf(0) && partial.scores["a"] == listOf(3,null,null) && partial.finished == null)
         check("Partial history does not change complete-round averages", stats("a", activity.store.book.rounds).rounds == 0)
-        tap("Tap to start")
+        tap("Start round")
         check("A new course can start after early end", activity.store.book.active != null)
         shell("wm size 1080x2340")
         runOnMainSync { activity.finish() }
@@ -134,11 +317,143 @@ class RoundChecks : Instrumentation() {
     }
     private fun shell(cmd: String) { uiAutomation.executeShellCommand(cmd).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() } }
     private fun capture(name: String) {
-        SystemClock.sleep(250)
+        SystemClock.sleep(if (name.startsWith("history-") || name.startsWith("layouts-")) 1000 else 250)
         val dir = File(targetContext.getExternalFilesDir(null), "verification").apply { mkdirs() }
         uiAutomation.takeScreenshot()?.let { bmp -> File(dir,"$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG,100,it) }; bmp.recycle() }
     }
     private fun launch(): MainActivity = startActivitySync(Intent(targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+    private fun reveal(label: String) {
+        repeat(10) {
+            if (find(label) != null) return
+            val bounds = Rect(); uiAutomation.rootInActiveWindow.getBoundsInScreen(bounds)
+            shell("input swipe ${bounds.centerX()} ${(bounds.height() * .80).toInt()} ${bounds.centerX()} ${(bounds.height() * .30).toInt()} 250")
+            SystemClock.sleep(150); waitForIdleSync()
+        }
+        error("Could not scroll to $label")
+    }
+    private fun hideKeyboard(activity: MainActivity) {
+        runOnMainSync {
+            activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
+        }
+        waitForIdleSync()
+    }
+    private fun catalogChecks() {
+        val own = Course(id = "my-course", name = "My practice course")
+        val player = Player("catalog-player", "Kalle")
+        ScoreStore(targetContext).change { Book(courses = listOf(own), players = listOf(player)).withCourseCatalog() }
+        targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
+        var activity = launch()
+        await("Catalog divider") { find("Explore courses") != null }
+        check("Catalog adds 16 researched courses alongside existing courses", activity.store.book.courses.size == 17)
+        val ownBounds = Rect(); val dividerBounds = Rect()
+        find(own.name)!!.getBoundsInScreen(ownBounds); find("Explore courses")!!.getBoundsInScreen(dividerBounds)
+        check("Your course and Add course precede the catalog divider", ownBounds.top < dividerBounds.top && find("+ Add course") != null)
+        capture("catalog-01-divider")
+        text("Find course", "Domarringen"); hideKeyboard(activity)
+        tap("Star Domarringen")
+        await("Starred course") { activity.store.book.courses.first { it.id == "uppland-domarringen" }.starred }
+        check("Starring moves a course above the divider and retains search", find("Explore courses") == null && find("Unstar Domarringen") != null && find("My practice course") == null)
+        capture("catalog-02-starred-search")
+        text("Find course", "Knivsta"); hideKeyboard(activity)
+        tap("Start Knivsta Discgolfpark, Standard")
+        check("Verified catalog course starts in one tap with researched pars", activity.store.book.active?.course?.pars == listOf(3,3,4,3,3,3,3,3,3))
+        tap("Next hole"); tap("Round settings"); tap("Courses")
+        tap("End round")
+        await("Played course") { activity.store.book.active == null }
+        check("Partial played course stays above divider without a star", find("Explore courses") == null && activity.store.book.courseGroups().personal.any { it.id == "uppland-knivsta" })
+        // A deliberately unreviewed custom variant keeps the review/recovery contract covered.
+        runOnMainSync { activity.store.change { b -> b.copy(courses = b.courses.map {
+            if (it.id == "uppland-sigtuna") it.copy(parsVerified = false, layout = "Review test") else it
+        }) } }
+        text("Find course", "Sigtuna"); hideKeyboard(activity)
+        tap("Check pars for Sigtuna DiscGolfPark")
+        reveal("Course source & map")
+        check("Unverified course shows its source and draft pars", find("Course source & map") != null && !activity.store.book.draft!!.parsVerified && activity.store.book.active == null)
+        reveal("Raise par for hole 1"); tap("Raise par for hole 1")
+        check("Checking a par does not silently confirm the rest", activity.store.book.draft!!.pars[0] == 4 && !activity.store.book.draft!!.parsVerified)
+        capture("catalog-03-check-pars")
+        reveal("Use these pars"); tap("Use these pars")
+        await("Reviewed course") { find("Start Sigtuna DiscGolfPark, Review test") != null }
+        check("Explicit par acceptance persists", ScoreStore(targetContext).book.courses.first { it.id == "uppland-sigtuna" }.let { it.parsVerified && it.pars[0] == 4 })
+        text("Find course", ""); hideKeyboard(activity)
+        capture("catalog-04-personal-and-explore")
+        runOnMainSync { activity.finish() }; waitForIdleSync(); activity = launch()
+        check("Relaunch retains stars, history, reviewed pars and catalog size", activity.store.book.let { book ->
+            book.courses.size == 17 && book.courses.first { it.id == "uppland-domarringen" }.starred &&
+                book.rounds.single().course.id == "uppland-knivsta" && book.courses.first { it.id == "uppland-sigtuna" }.parsVerified
+        })
+        text("Find course", "Domarringen"); hideKeyboard(activity); tap("Unstar Domarringen")
+        await("Unstarred course") { find("Explore courses") != null }
+        check("Unstarring an unplayed course returns it below divider", activity.store.book.courseGroups().explore.any { it.id == "uppland-domarringen" })
+        text("Find course", "no such course"); hideKeyboard(activity)
+        check("Empty search keeps creation available", find("No courses match “no such course”") != null && find("+ Add course") != null)
+        text("Find course", ""); hideKeyboard(activity)
+        capture("catalog-05-final")
+        // Exercise the actual Android location path with an isolated mock provider on the emulator.
+        shell("pm grant dev.kalle.discgolf android.permission.ACCESS_COARSE_LOCATION")
+        shell("pm grant dev.kalle.discgolf android.permission.ACCESS_FINE_LOCATION")
+        shell("appops set com.android.shell android:mock_location allow")
+        shell("cmd location set-location-enabled true")
+        shell("cmd location providers add-test-provider gps")
+        shell("cmd location providers set-test-provider-enabled gps true")
+        val nearest = CourseCatalog.courses.first { it.id == "uppland-sandviksbadet" }
+        try {
+            shell("cmd location providers set-test-provider-location gps --location ${nearest.point!!.lat},${nearest.point.lon} --accuracy 5")
+            runOnMainSync { activity.locate() }
+            await("Phone GPS fix") { activity.location?.let { distance(it, nearest.point) < 10 } == true }
+            text("Find course", "Sandviksbadet"); hideKeyboard(activity)
+            await("Nearby promoted") { find("Nearby") != null || find("Björklinge · Nearby") != null }
+            check("GPS promotes an unplayed, unstarred course above divider", find("Explore courses") == null && activity.store.book.courseGroups(activity.location, activity.accuracy).personal.any { it.id == nearest.id })
+            capture("catalog-06-nearby")
+            shell("cmd location providers set-test-provider-location gps --location 59.8586,17.6389 --accuracy 5")
+            runOnMainSync { activity.locate() }
+            await("Moved away") { activity.location?.let { distance(it, CourseCatalog.uppsala) < 10 } == true }
+            await("Distant course demoted") { find("Explore courses") != null }
+            check("Moving away returns an unused course to Explore", activity.store.book.courseGroups(activity.location, activity.accuracy).explore.any { it.id == nearest.id })
+        } finally { shell("cmd location providers remove-test-provider gps") }
+        text("Find course", ""); hideKeyboard(activity)
+        capture("catalog-07-after-location")
+        runOnMainSync { activity.finish() }
+    }
+    private fun parsChecks() {
+        val oldSources = mapOf(
+            "sigtuna" to "https://www.pdga.com/course-directory/course/sigtuna-discgolfpark",
+            "balsta" to "https://www.pdga.com/course-directory/course/balsta-frisbeegolfbana",
+            "bro" to "https://www.pdga.com/course-directory/course/bro",
+            "angsjo" to "https://www.discgolfpark.com/course/angsjo-multigolfpark/",
+            "sollentuna" to "https://www.sollentuna.se/uppleva--gora/idrott-och-motion/idrottsanlaggningar/Edsbergs-sportfalt/",
+            "jarva" to "https://jarvadiscgolfpark.com/priser-2/"
+        )
+        val originals = CourseCatalog.courses.map { c -> oldSources[c.id.removePrefix("uppland-")]?.let { source ->
+            c.copy(pars = List(c.pars.size) { 3 }, parsVerified = false, source = source,
+                layout = if (c.id == "uppland-jarva") "18 holes" else "Standard")
+        } ?: c }
+        val p = Player("pars-player", "Kalle")
+        ScoreStore(targetContext).change { Book(courses = originals, players = listOf(p),
+            catalogSeen = originals.map { it.id }.toSet()) }
+        targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
+        val activity = launch()
+        check("Previously seeded placeholder courses upgrade on app launch", activity.store.book.courses.all { it.parsVerified })
+        val expectedTotals = mapOf("sigtuna" to 27, "balsta" to 60, "bro" to 61, "angsjo" to 27, "sollentuna" to 57, "jarva" to 56)
+        for ((key, total) in expectedTotals) {
+            val c = activity.store.book.courses.first { it.id == "uppland-$key" }
+            text("Find course", c.name); hideKeyboard(activity)
+            await("Verified $key details") { find("${c.layout} · ${c.pars.size} holes · par $total") != null }
+            check("${c.name} displays its verified layout and total", c.par == total && find("Check pars for ${c.name}") == null)
+            capture("pars-$key")
+            tap("Start ${c.name}, ${c.layout}")
+            check("${c.name} starts directly with the researched scorecard", activity.store.book.active!!.course.pars == c.pars)
+            if (key == "balsta") {
+                runOnMainSync { activity.store.round { it.goTo(10) } }
+                check("Bålsta hole 11 starts on its published par five", activity.store.book.active!!.score(p.id) == 5)
+                capture("pars-balsta-hole-11")
+            }
+            tap("Round settings"); tap("Courses"); tap("End round")
+        }
+        check("Verified layouts persist after reload", ScoreStore(targetContext).book.courses.all { it.parsVerified })
+        runOnMainSync { activity.finish() }
+    }
     private fun checks() {
         val a = Player("a","Kalle"); val b = Player("b","Maja"); val c = Player("c","Alexander Longname")
         val course = Course("course","Lunsen","Yellow tees",if (gallery) List(18) { if(it%5==3) 4 else 3 } else listOf(3,4,3),Point(59.8,17.6))
@@ -149,12 +464,12 @@ class RoundChecks : Instrumentation() {
             repeat(course.pars.size-1) { r=r.next() }; r.finish()
         }
         val store = ScoreStore(targetContext)
-        store.change { Book(courses=listOf(course,other,third),players=listOf(a,b,c),rounds=listOf(history),lastCourse=course.id,lastPlayers=listOf("a","b")) }
+        store.change { Book(catalogSeen=CourseCatalog.courses.map { it.id }.toSet(), courses=listOf(course,other,third),players=listOf(a,b,c),rounds=listOf(history),lastCourse=course.id,lastPlayers=listOf("a","b")) }
         targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
         var activity = launch()
-        await("Overview") { find("Tap to start") != null }
+        await("Overview") { find("Start round") != null }
         capture("01-courses")
-        tap("Tap to start")
+        tap("Start round")
         await("Hole one") { activity.store.book.active != null }
         check("One tap starts hole 1 with last players",activity.store.book.active!!.hole==0 && activity.store.book.active!!.players==listOf("a","b"))
         check("Fresh score is assumed par",activity.store.book.active!!.score("a")==3 && activity.store.book.active!!.rosterOpen)
@@ -165,16 +480,34 @@ class RoundChecks : Instrumentation() {
         check("Clear has local recovery",activity.store.book.active!!.players==listOf("a","b"))
         tap("Change Maja"); tap("Alexander Longname")
         check("Player dropdown switches saved players",activity.store.book.active!!.players==listOf("a","c"))
-        tap("Change Alexander Longname"); tap("No player")
-        check("No player removes that row",activity.store.book.active!!.players==listOf("a"))
+        tap("Change Alexander Longname"); tap("Remove Alexander Longname")
+        check("Remove takes that row out",activity.store.book.active!!.players==listOf("a"))
         tap("Choose a player"); tap("Maja")
         check("Bottom row adds a saved player",activity.store.book.active!!.players==listOf("a","b"))
-        tap("Next Hole")
+        tap("Next hole")
         check("All-par next records both players",activity.store.book.active!!.hole==1 && activity.store.book.active!!.scores["a"]!![0]==3 && activity.store.book.active!!.scores["b"]!![0]==3)
         await("Roster controls hidden") { find("Clear players")==null }
         check("Roster locks after first recorded hole",!activity.store.book.active!!.rosterOpen && find("Clear players")==null)
         capture("03-hole-two")
-        tap("More strokes for Kalle")
+        val beforeScorecard = activity.store.book.active!!
+        tap("Scorecard")
+        await("Live scorecard rendered") { find("Kalle, hole 3: unplayed") != null && find("Hole 2, current") != null }
+        check("Live scorecard distinguishes unplayed scores",find("Kalle, hole 3: unplayed") != null && find("Hole 2, current") != null)
+        tap("Kalle, hole 1: 3, par"); tap("More strokes for Kalle on hole 1")
+        check("Live scorecard edits in place without leaving current hole",activity.store.book.active!!.hole==1 && activity.store.book.active!!.score("a",0)==4)
+        tap("Fewer strokes for Kalle on hole 1")
+        tap("Close score adjustment")
+        tap("Kalle, hole 3: unplayed"); tap("Record par")
+        await("Par marker rendered") { find("Kalle, hole 3: 3, par") != null }
+        check("Recording a par replaces the unplayed state",activity.store.book.active!!.scores["a"]!![2]==3 && find("Kalle, hole 3: 3, par")!=null)
+        tap("Close score adjustment")
+        capture("03c-live-scorecard")
+        tap("Hole 3")
+        check("Scorecard jumps to any hole without filling gaps",activity.store.book.active!!.hole==2 && activity.store.book.active!!.recorded==setOf(0))
+        tap("Next unplayed hole")
+        check("Last hole returns to an unplayed gap",activity.store.book.active!!.hole==1 && activity.store.book.active!!.recorded==setOf(0,2))
+        runOnMainSync { activity.store.round { beforeScorecard } }; waitForIdleSync()
+        tap("More strokes for Kalle"); tap("Fewer strokes for Maja"); capture("03b-score-marks"); tap("More strokes for Maja")
         check("Plus edits current hole and live total",activity.store.book.active!!.score("a")==5 && activity.store.book.active!!.total("a")==8)
         swipe(false)
         check("Swipe right returns to previous hole",activity.store.book.active!!.hole==0)
@@ -183,7 +516,7 @@ class RoundChecks : Instrumentation() {
         check("Swipe left preserves corrections and later strokes",activity.store.book.active!!.hole==1 && activity.store.book.active!!.score("a",0)==2 && activity.store.book.active!!.score("a")==5)
         tap("Previous hole")
         check("Back button preserves records",activity.store.book.active!!.hole==0)
-        tap("Next Hole")
+        tap("Next hole")
         if (gallery) {
             tap("Round settings"); tap("Courses"); tap("Players"); tap("Kalle"); capture("04-player")
             runOnMainSync { activity.store.draft(course) }
@@ -193,14 +526,25 @@ class RoundChecks : Instrumentation() {
         runOnMainSync { activity.finish() }; waitForIdleSync()
         activity=launch(); tap("Continue round")
         check("Relaunch preserves hole and scores",activity.store.book.active!!.hole==1 && activity.store.book.active!!.score("a")==5)
-        tap("Next Hole"); tap("Finish round")
+        tap("Next hole"); tap("Finish round")
         check("Finish saves round history",activity.store.book.active==null && activity.store.book.rounds.size==2)
         capture("04-finished")
-        shell("input keyevent 4"); tap("Players"); tap("Kalle")
+        val finishedId = activity.store.book.rounds.last().id
+        val firstHole = activity.store.book.rounds.last().score("a",0)
+        tap("Kalle, hole 1: $firstHole, ${scoreName(firstHole, activity.store.book.rounds.last().course.pars[0])}"); tap("More strokes for Kalle on hole 1")
+        check("Scores can be corrected after the round",activity.store.book.rounds.first { it.id==finishedId }.score("a",0)==firstHole+1)
+        capture("04b-editing")
+        tap("Close score adjustment"); shell("input keyevent 4"); tap("History")
+        await("History tab") { find("Open scorecard")!=null || activity.store.book.rounds.isNotEmpty() }
+        check("History lists every played round",activity.store.book.rounds.size==2 && find("Lunsen")!=null)
+        capture("04c-history")
+        tap("Players"); tap("Kalle")
         await("Player profile") { find("Avg. strokes")!=null }
         check("Profile exposes finished history and averages",find("Avg. strokes")!=null && stats("a",activity.store.book.rounds).rounds==2)
         text("Player name","Kalle Updated")
         check("Profile name edits persist in place",activity.store.book.players.first { it.id=="a" }.name=="Kalle Updated")
+        tap("This is me")
+        check("This is me marks one player",activity.store.book.me=="a")
         capture("05-player")
         tap("Back"); tap("Courses")
         // First matching course edit is enough; course title is shared by two layouts.
@@ -210,6 +554,10 @@ class RoundChecks : Instrumentation() {
         check("Existing course edits save directly",activity.store.book.courses.first { it.id=="third" }.name=="Stadsskogen Updated")
         tap("Raise par for hole 1")
         check("Par changes save directly",activity.store.book.courses.first { it.id=="third" }.pars[0]==4)
+        capture("06b-par-grid")
+        val before = activity.store.book.courses.map { it.id }
+        runOnMainSync { activity.store.change { b -> b.copy(courses = b.courses.moved(0, b.courses.lastIndex)) } }
+        check("Course order is kept and saving an edit keeps its place",activity.store.book.courses.map { it.id } == before.moved(0, before.lastIndex))
         capture("06-course-editor")
         tap("Pick on map"); await("Map picker") { find("Use this location")!=null }; capture("07-map")
         tap("Back")
