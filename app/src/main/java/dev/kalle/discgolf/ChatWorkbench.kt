@@ -16,6 +16,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal data class CourseReadFailure(val message: String, val connection: Boolean)
+internal fun courseReadFailure(error: Exception, detail: String) = CourseReadFailure(
+    if (error is ChatFailure && error.status in 200..299) "The model returned an unusable response. Your draft was kept. $detail" else detail,
+    !(error is ChatFailure && error.status in 200..299) && error !is org.json.JSONException
+)
+
 data class ChatAccount(val client: String, val label: String, val signedIn: Boolean)
 data class ChatState(
     val accounts: List<ChatAccount> = emptyList(), val active: String = "", val models: List<ChatModel> = emptyList(),
@@ -229,17 +235,17 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
             }
         }
     }
-    internal fun importCourse(prompt: String, images: List<String>, onReply: (String)->Unit, onFailure: (String)->Unit, instructions: String): Boolean {
+    internal fun importCourse(prompt: String, images: List<String>, onReply: (String)->Unit, onFailure: (CourseReadFailure)->Unit, instructions: String): Boolean {
         if (!state.value.allowed || state.value.models.none { it.slug==state.value.model }) return false
         return run {
             try {
                 val payload=ChatProtocol.request(state.value.model,listOf(ChatMessage("user",prompt, images = images)),instructions)
                 onReply(reply(payload,access(),finalOnly=true) {})
             } catch (e: CancellationException) {
-                onFailure("")
+                onFailure(CourseReadFailure("Reading stopped. Your draft was kept; tap Read course to try again.", false))
                 throw e
             } catch (e: Exception) {
-                onFailure(failureMessage(e))
+                onFailure(courseReadFailure(e, failureMessage(e)))
             }
         }
     }

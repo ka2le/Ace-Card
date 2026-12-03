@@ -76,3 +76,35 @@ adb -s EMULATOR_SERIAL shell am instrument -w dev.kalle.discgolf.test/dev.kalle.
 ```
 
 Instrumentation seeds isolated fixture courses and players on the chosen emulator. These are not shipped as production courses. Rendered evidence and final verification limits are recorded in [VERIFICATION.md](../VERIFICATION.md).
+
+
+## Nearby courses and recovery
+
+Location is optional. Ace Card first requests it when you tap **Find nearby courses** (or **Use current location** in a course draft). After opting in, returning to the app refreshes nearby suggestions. Denied permission and an excessively approximate fix offer **App permissions**; disabled phone location offers **Location settings**; a lookup timeout offers **Retry**. Manual course selection always remains available. None of these actions starts a round.
+
+## Filtering History
+
+Open **Courses** or **Players** above History. Search the available choices and tick as many as you want; the dropdown stays open for multiple selections. **Done** closes it and **Clear courses/players** removes that filter. Selections take effect immediately; choosing any selected course and any selected person matches a round. A course includes all its saved layouts. The menus include historical/deleted courses and removed players that still have rounds, and course search also matches historical names and layouts. Opening and returning from a scorecard retains selections and list position.
+
+## Photo-import recovery
+
+Missing, unreadable or oversized photos offer **Replace photos** beside the photo list. A successful replacement replaces the draft's selected photos; cancelling keeps them. Account and transport errors offer **Connection**. Unusable model output explains that the draft was kept, so you can edit the layout manually or explicitly choose **Read course** again. Opening or closing a repair flow never automatically reads the photos again.
+
+## Exporting and restoring a scorebook
+
+Open **Settings** and choose **Export scorebook** to select a JSON destination. Keep the exported file somewhere you can access after losing or replacing this phone. The exported snapshot contains:
+
+- Saved courses, every layout, selected layout, pars, verification, sources, locations, favourites and ordering.
+- All players, including removed players retained for historical names; the remembered roster and Me selection.
+- Saved rounds, their historical course/layout snapshots, dates, scores (including unplayed/null entries), recorded holes and par changes.
+- The active round, current hole and any player-entry state, without advancing or recording another hole.
+- The course draft, optional import note and its selected photo files, embedded in the archive.
+- Last-course and catalogue-migration bookkeeping.
+
+It excludes ChatGPT accounts, credentials, connection/model settings, device permissions, cached maps, browsing filters and unattached/orphan photo files. Android automatic backup and cloud sync remain disabled. Archives are unencrypted, so store them appropriately.
+
+**Restore scorebook…** opens a file and validates it before showing a replacement review, including saved/partial rounds, courses/layouts, players, drafts, attachments and both active-round positions. You can inspect round details before explicitly choosing **Replace scorebook**. Restore replaces the whole book; it does not merge or deduplicate by name. Cancelling or rejecting an invalid/incompatible file keeps current data. A failed atomic scorebook write retains the old book. Imported photos use new private filenames so existing photos remain available for Undo.
+
+After applying, the temporary **Undo** restores the exact previous book and photo references, provided no subsequent scorebook edits have occurred. Undo is unavailable after a restart or after further edits. Old private photo files are retained, following the existing photo-storage behavior. Reopening the app can incorporate newly available bundled catalogue entries through the existing catalogue migration.
+
+The archive limit is **24 MB**, with up to four embedded draft photos of **4 MB each**. Missing or larger photos must be replaced or removed before export. A review in progress closes on activity recreation; select the file again to review it. An export that loses its temporary snapshot during process interruption must be started again. A destination-provider write failure can leave an incomplete exported file; export again before relying on it.

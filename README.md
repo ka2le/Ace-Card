@@ -22,7 +22,7 @@ Ace Card keeps the group, the hole and the score within easy reach. Start with y
 2. Open the download. If Android asks, allow your browser or file manager to **install unknown apps**, then tap **Install**.
 3. Open **Ace Card**, choose a course and tap **Start**.
 
-For updates, install the new APK over the existing app to keep your rounds. Uninstalling clears local data; Android backup and cloud sync are currently disabled. Published APKs use the project's existing development signing key, retained privately for update compatibility.
+For updates, install the new APK over the existing app to keep your rounds. Use **Settings → Export scorebook** to keep a portable copy before uninstalling. Uninstalling clears local data; Android backup and cloud sync are currently disabled. Published APKs use the project's existing development signing key, retained privately for update compatibility.
 
 ## A scorecard made for the course
 
@@ -93,3 +93,9 @@ After the first build has created the local key, Android Studio can build the ap
 Typography uses **Barlow** and **Barlow Condensed** by the Barlow Project Authors, bundled under the [SIL Open Font License](app/src/main/assets/licenses/barlow-OFL.txt). Map data is credited to [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Course data references and layout decisions are listed in [COURSE_SOURCES.md](COURSE_SOURCES.md).
 
 Found a problem or have an idea? [Open an issue](https://github.com/ka2le/Ace-Card/issues).
+
+## Latest update — 3 December 2026
+
+Scorebook import/export and recovery, retained history context, and searchable course/player multiselect filters.
+
+[Download the latest APK](https://github.com/ka2le/Ace-Card/releases/latest/download/Ace-Card.apk) · [Changes and verification](docs/RELEASE-2026-12-03.md)

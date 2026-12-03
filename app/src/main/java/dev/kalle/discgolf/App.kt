@@ -59,6 +59,10 @@ import kotlinx.coroutines.launch
     var historyId by rememberSaveable { mutableStateOf<String?>(null) }
     var liveScorecard by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var historyCourses by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var historyCourseSearch by rememberSaveable { mutableStateOf("") }
+    var historyPlayerSearch by rememberSaveable { mutableStateOf("") }
+    var historyPlayers by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var courseQuery by rememberSaveable { mutableStateOf("") }
     var settings by rememberSaveable { mutableStateOf(false) }
     var editorReturn by rememberSaveable { mutableStateOf("overview") }
@@ -95,18 +99,17 @@ import kotlinx.coroutines.launch
     val playerList = rememberLazyListState()
     val historyList = rememberLazyListState()
     val prefs = remember { activity.getSharedPreferences("preferences", 0) }
-    var permissionRequested by remember { mutableStateOf(prefs.getBoolean("asked-location", false)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        permissionRequested = true; prefs.edit().putBoolean("asked-location", true).apply(); activity.locate()
+        prefs.edit().putBoolean("asked-location", true).apply(); activity.locate()
     }
     fun locate(result: ((Point) -> Unit)? = null) {
         activity.locationResult = result
+        prefs.edit().putBoolean("asked-location", true).apply()
         if (activity.hasLocation()) activity.locate()
+        else if (activity.locationError == LocationProblem.Permission) activity.recoverLocation()
         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
-    LaunchedEffect(book.courses.isNotEmpty()) {
-        if (book.courses.isNotEmpty() && !permissionRequested && !activity.hasLocation()) locate()
-    }
+    DisposableEffect(screen) { onDispose { activity.locationResult = null } }
     fun edit(c: Course?, fromRound: Boolean = false) {
         if (c != null) store.draft(book.draft?.takeIf { it.id == c.id && it.layoutId == c.layoutId } ?: c)
         else if (book.draft == null) store.draft(Course())
@@ -159,7 +162,7 @@ import kotlinx.coroutines.launch
                     delete = { deletePlayer(p) })
             }
             screen == "edit" && book.draft != null -> CourseEditor(book.draft, store, cloud, activity.location, activity.locating,
-                activity.locationError, { locate { point -> store.book.draft?.let { store.draft(it.copy(point = point)) } } },
+                activity.locationError, { locate { point -> store.book.draft?.takeIf { it.id == book.draft.id }?.let { store.draft(it.copy(point = point)) } } }, activity::recoverLocation,
                 { store.saveCourse(); if (store.error == null) back() }, ::back,
                 delete = book.draft.takeIf { d -> book.courses.any { it.id == d.id } && round?.course?.id != d.id }?.let { d -> { deleteCourse(d) } })
             screen == "round" && round != null -> RoundScreen(round, book.players, store, { back() },
@@ -168,8 +171,15 @@ import kotlinx.coroutines.launch
                 } ?: round.course, fromRound = true) },
                 { liveScorecard = true }) { id -> historyId = id; screen = "overview" }
             settings -> {
-                PageHeader("Codex", { settings = false })
-                CodexPanel(cloud, Modifier.padding(horizontal = 20.dp))
+                PageHeader("Settings", { settings = false })
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                    CodexPanel(cloud)
+                    ScorebookTransfer(store) { before, restored ->
+                        undoable("Scorebook restored") {
+                            store.change { current -> require(current == restored) { "The scorebook changed after restore. Undo is no longer available." }; before }
+                        }
+                    }
+                }
             }
             else -> {
                 // ReadWings-style title with tools on the right; CloudBreak-style pill navigation at the bottom, under the thumb.
@@ -179,17 +189,30 @@ import kotlinx.coroutines.launch
                         if (activity.locating) Text("Locating…", Modifier.padding(end = 10.dp), fontSize = 15.sp, color = Quiet)
                         else Tool(Mark.Pin, "Find nearby courses", Modifier.padding(end = 8.dp)) { locate() }
                     }
-                    Tool(Mark.Settings, "Codex settings", tile = Panel) { settings = true }
+                    Tool(Mark.Settings, "Settings", tile = Panel) { settings = true }
                 }
                 Box(Modifier.weight(1f)) {
                     when (tab) {
                         "Courses" -> CoursesTab(book, round, activity, courseList, store, courseQuery, { courseQuery = it },
                             start = { c -> store.start(c, stopCurrent = round != null); if (store.error == null) screen = "round" },
                             resume = { screen = "round" }, edit = { edit(it) })
-                        "History" -> LazyColumn(Modifier.fillMaxSize(), state = historyList, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-                            // Every played round, newest first; a partial round shows how many holes were played.
-                            if (book.rounds.isEmpty()) item { EmptyState("No rounds yet", "Finished and ended rounds land here, newest first.") }
-                            items(book.rounds.asReversed(), key = { it.id }) { r -> RoundHistoryRow(r, book.players, open = { historyId = r.id }) }
+                        "History" -> Column(Modifier.fillMaxSize()) {
+                            if (book.rounds.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HistoryFilter("Courses", book.historyCourseChoices(), historyCourses, historyCourseSearch, { historyCourseSearch = it }, Modifier.weight(1f)) {
+                                    historyCourses = ArrayList(it); historyList.requestScrollToItem(0)
+                                }
+                                HistoryFilter("Players", book.historyPlayerChoices(), historyPlayers, historyPlayerSearch, { historyPlayerSearch = it }, Modifier.weight(1f)) {
+                                    historyPlayers = ArrayList(it); historyList.requestScrollToItem(0)
+                                }
+                            }
+                            val filtered = book.historyMatching(historyCourses, historyPlayers)
+                            LazyColumn(Modifier.weight(1f), state = historyList, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+                                if (filtered.isEmpty()) item {
+                                    if (book.rounds.isEmpty()) EmptyState("No rounds yet", "Finished and ended rounds land here, newest first.")
+                                    else EmptyState("No matching rounds", "Try another course, layout or player.")
+                                }
+                                items(filtered, key = { it.id }) { r -> RoundHistoryRow(r, book.players, open = { historyId = r.id }) }
+                            }
                         }
                         else -> PlayersTab(book, query, { query = it }, playerList, store, open = { playerId = it })
                     }
@@ -222,7 +245,7 @@ import kotlinx.coroutines.launch
     LazyColumn(Modifier.weight(1f).reorderable(personalOrder, query.isBlank(), picked).reorderable(exploreOrder, query.isBlank(), picked), state = state,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         activity.locationError?.let { message -> item(key = "location-error") {
-            Notice(message, "Location settings") { activity.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+            Notice(message.message, message.action, activity::recoverLocation)
         } }
         if (personal.isEmpty() && explore.isEmpty() && query.isNotBlank()) item(key = "no-matches") {
             Text("No courses match “$query”", Modifier.padding(8.dp), color = Quiet)

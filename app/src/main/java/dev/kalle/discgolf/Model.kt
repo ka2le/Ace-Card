@@ -292,3 +292,24 @@ fun importedCourse(raw: String, draft: Course): Course {
     }
     return draft.copy(name = name, layout = j.optString("layout").take(200).ifBlank { draft.layout }, pars = pars).checked()
 }
+
+/** Alternatives within each selection; course and player selections narrow one another. */
+fun Book.historyMatching(courses: Collection<String>, people: Collection<String>): List<Round> = rounds.asReversed().filter { r ->
+    (courses.isEmpty() || r.course.id in courses) && (people.isEmpty() || r.players.any { it in people })
+}
+
+data class HistoryChoice(val id: String, val name: String, val detail: String, val searchable: String = "$name $detail")
+
+fun Book.historyCourseChoices(): List<HistoryChoice> = rounds.groupBy { it.course.id }.map { (id, played) ->
+    val snapshots = played.map { it.course }
+    val current = courses.firstOrNull { it.id == id } ?: snapshots.last()
+    val detail = snapshots.map { it.layout }.distinct().joinToString(" · ")
+    HistoryChoice(id, current.name, detail, "${current.name} ${snapshots.joinToString { "${it.name} ${it.layout}" }}")
+}.sortedBy { it.name.lowercase() }
+
+fun Book.historyPlayerChoices(): List<HistoryChoice> {
+    val played = rounds.flatMap { it.players }.toSet()
+    return players.filter { it.id in played }.map { p ->
+        HistoryChoice(p.id, p.name.ifBlank { "Unnamed player" }, if (p.removed) "Removed player" else "")
+    }.sortedBy { it.name.lowercase() }
+}

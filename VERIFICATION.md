@@ -124,3 +124,39 @@ Implemented multiple layouts under a shared course name/location, with independe
 - **Native:** all 12 dedicated rendered checks passed in `verification/layouts/native6.log`. Both menus show all options and correct totals; dismissal preserves selection; 9/18/20-hole selections follow through preview, persistence and Start; editing another layout preserves the active round; ended scores retain their layout; custom layout creation focuses the name, inherits the course/location and saves beside the researched routes. Earlier test runs exposed accessibility timing and keyboard handling in the test harness; the final run waits for actual screen transitions and hides the IME before scrolling.
 - **Visual inspection:** checked the rendered closed selector, both expanded menus, long Swedish layout names, selection checkmarks, source PDF pages and the editor with its keyboard. Screenshots are in `verification/layouts/`. This was a focused layout workflow check, not a full app regression or live course visit.
 - **S26 delivery:** the signed optimized release at `dist/Discgolf.apk` was installed with `adb install -r` on the connected SM-S948B and launched successfully. Package update time and installation output were verified; existing app data was retained. `verification/layouts/phone-install.log` records success. No test fixtures were installed on the phone. Its screen capture was black, so interactive phone verification remains for the user.
+
+
+## Selected recovery, history and scorebook transfer changes — 2 December 2026
+
+### Build and JVM checks
+
+`testDebugUnitTest assembleDebug assembleDebugAndroidTest` passed. All 42 JVM tests passed (24 scoring/persistence, 9 catalogue, 3 layouts and 6 new archive/history/recovery cases). `assembleRelease` passed, including R8 and release vital lint. The final release was copied to `dist/Discgolf.apk` (SHA-256 `BC81C4FBE59556F1A6F0E1FA8FDF34EC19014E1355F08F39520DA5AE2C432DCA`). `git diff --check` passed.
+
+The new JVM cases verify full declared archive fields, historical snapshots after course rename, null/partial scores, removed players, draft photos, staged unique photo names, missing/traversing photo rejection, malformed/unsupported/duplicate/dangling archives, fractional scores, response-vs-connection classification, and course/person alternatives across 200 rounds.
+
+### Location recovery
+
+Native checks run only on the dedicated `DiscgolfChecks` AVD at `emulator-5582`; the unrelated emulator and physical devices were not used. Verified fresh browsing without a permission prompt, the Nearby permission request, denied permission opening application settings, disabled location opening location settings, a real 20-second timeout offering Retry, approximate mock fixes offering app permissions, and a later precise fix invoking the original pending target exactly once without starting a round. GPS/network test providers were removed after the scenario.
+
+### Reviewed transfer
+
+Exercised the actual Android document pickers on the isolated emulator. Selecting a valid fixture showed a replacement review without changing the existing 200-round book. Cancelling preserved every field. Explicit Apply matched the fixture exactly, including its active partial round/hole; snackbar Undo recovered the original book exactly.
+
+An actual picker export was pulled back and compared with the current local JSON: every scorebook field and the embedded JPEG bytes matched. Restoring that exported file preserved all fields while mapping its photo to a new private filename; the restored file bytes matched exactly. Undo recovered the original photo reference. Rendered review and settings captures are retained locally under `verification/`.
+
+### History and photo recovery
+
+All 16 focused native checks passed (`am instrument -w -e recovery true dev.kalle.discgolf.test/dev.kalle.discgolf.RoundChecks`). With 200 partial-round fixtures, comma-separated course/layout and person alternatives retained both queries and the visible history anchor through a scorecard visit; an unmatched person showed the local empty state. Missing and 21 MB photos offered photo repair without Connection or inference. Cancelling the photo picker retained the course draft, images and note without reading again. The existing settings surface exposed explicit export and reviewed restore. Rendered history, photo recovery, settings and replacement review were inspected at the emulator’s compact 360 dp width. The keyboard-open History state also retained two usable round rows beneath the inline filters, with bottom navigation above the IME.
+
+### Limits
+
+No real account sign-in or paid/live photo inference was performed. Account/transport versus invalid-output classification is covered with controlled failure types, and unreadable layout validation is covered by the existing import tests. External document-provider write failures, disk-full atomic-write faults, process death during transfer, OEM permission screens and TalkBack were not newly exercised. Restore review is intentionally transient across activity recreation; original drafts remain persisted. Files are unencrypted, limited to 24 MB total and 4 MB per selected draft photo, and whole-book replacement does not merge. Old private photo files remain available for Undo, consistent with the existing storage lifetime.
+
+
+## Searchable history multiselects — 3 December 2026
+
+Replaced the course/player text fields with anchored dropdowns containing search, independent checkboxes, Clear and Done. Options come from saved rounds and retain stable identities, including renamed/deleted courses and removed players. Course search includes saved names/layouts; selecting a course includes its layouts. Alternatives match within each category and the two categories narrow one another. Selection and menu-search state are held above scorecard navigation; the history list state is reused.
+
+`testDebugUnitTest assembleDebug assembleDebugAndroidTest assembleRelease` passed; all 42 JVM tests passed. Updated identity-matching cases cover 200 rounds, course rename/deletion, removed players and separate same-named players. Seven native checks passed on the isolated `DiscgolfChecks` AVD (`emulator-5582`, 360 dp width): keyboard search and a menu staying open after selection, multiple players, filtered rows, selection/list-anchor retention across a scorecard visit, reopening search, Clear independent of query, empty cross-filter results and recovery by clearing a course selection. Rendered dropdown/keyboard and selected-result captures were inspected. No physical device was changed.
+
+Release APK: `dist/Discgolf.apk`; SHA-256 `822D81FA2DB7B55DCFF3D58D07D800675F283D6434DFFF70FF7C57CD094D7E3A`. `git diff --check` passed. This supersedes the earlier comma-separated filter interaction documented above.

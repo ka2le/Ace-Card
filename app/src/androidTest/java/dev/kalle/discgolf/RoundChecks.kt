@@ -20,6 +20,8 @@ import java.util.concurrent.TimeUnit
 /** Uses the real rendered Compose app and isolated emulator data. No production demo records. */
 class RoundChecks : Instrumentation() {
     private var passed = 0
+    private var filtersOnly = false
+    private var recoveryOnly = false
     private var gallery = false
     private var cleanup = false
     private var mapOnly = false
@@ -28,9 +30,9 @@ class RoundChecks : Instrumentation() {
     private var catalogOnly = false
     private var parsOnly = false
     private var layoutsOnly = false
-    override fun onCreate(arguments: Bundle?) { layoutsOnly = arguments?.getString("layouts") == "true"; parsOnly = arguments?.getString("pars") == "true"; catalogOnly = arguments?.getString("catalog") == "true"; historyOnly = arguments?.getString("history") == "true"; overviewOnly = arguments?.getString("overview") == "true"; mapOnly = arguments?.getString("map") == "true"; gallery = arguments?.getString("gallery") == "true"; cleanup = arguments?.getString("cleanup") == "true"; super.onCreate(arguments); start() }
+    override fun onCreate(arguments: Bundle?) { filtersOnly = arguments?.getString("filters") == "true"; recoveryOnly = arguments?.getString("recovery") == "true"; layoutsOnly = arguments?.getString("layouts") == "true"; parsOnly = arguments?.getString("pars") == "true"; catalogOnly = arguments?.getString("catalog") == "true"; historyOnly = arguments?.getString("history") == "true"; overviewOnly = arguments?.getString("overview") == "true"; mapOnly = arguments?.getString("map") == "true"; gallery = arguments?.getString("gallery") == "true"; cleanup = arguments?.getString("cleanup") == "true"; super.onCreate(arguments); start() }
     override fun onStart() {
-        try { if (layoutsOnly) layoutChecks() else if (parsOnly) parsChecks() else if (catalogOnly) catalogChecks() else if (historyOnly) historyChecks() else if (overviewOnly) overviewChecks() else if (mapOnly) mapChecks() else if (cleanup) cleanupChecks() else checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
+        try { if (filtersOnly) filterChecks() else if (recoveryOnly) recoveryChecks() else if (layoutsOnly) layoutChecks() else if (parsOnly) parsChecks() else if (catalogOnly) catalogChecks() else if (historyOnly) historyChecks() else if (overviewOnly) overviewChecks() else if (mapOnly) mapChecks() else if (cleanup) cleanupChecks() else checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
         catch (e: Throwable) { capture("failure"); finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\nFAILED after $passed: ${e.stackTraceToString()}\n") }) }
     }
     private fun check(label: String, value: Boolean) { require(value) { label }; passed++; sendStatus(0, Bundle().apply { putString("stream", "PASS $label\n") }) }
@@ -198,6 +200,159 @@ class RoundChecks : Instrumentation() {
         await("Saved revision applied") { restored.store.book.active!!.course.pars[0]==4 }
         check("Editing uses the latest saved course rather than reverting it",restored.store.book.courses.single().pars[0]==4 && restored.store.book.active!!.score("a",0)==3)
         runOnMainSync { restored.finish() }
+    }
+    private fun filterChecks() {
+        val course = Course(id = "recovery", name = "Recovery Park", layout = "Blue", pars = List(9) { 3 })
+        val other = course.copy(id = "other", name = "Other Park")
+        val players = listOf(Player("a", "Kalle"), Player("b", "Maja"), Player("c", "Other person"))
+        val rounds = (0 until 200).map { i -> Round(id = "filter-$i", course = if (i % 2 == 0) course else other,
+            players = if (i % 2 == 0) listOf("a", "b") else listOf("c"), started = 1700000000000L + i * 86400000L).commit() }
+        ScoreStore(targetContext).change { Book(courses = listOf(course, other), players = players, rounds = rounds,
+            catalogSeen = CourseCatalog.courses.map { it.id }.toSet()) }
+        targetContext.getSharedPreferences("preferences", 0).edit().clear().commit()
+        val activity = launch()
+        await("Overview") { find("History") != null }
+        filterWorkflow(activity)
+        tap("Filter Players: Kalle, Maja"); text("Search players", "other"); tap("Other person"); tap("Done")
+        await("Three selected players") { find("Filter Players: Kalle, Maja, Other person") != null }
+        tap("Filter Players: Kalle, Maja, Other person"); tap("Clear players"); tap("Done")
+        await("Players cleared") { find("Filter Players: All") != null }
+        check("Clear removes selections regardless of search", find("Filter Players: All") != null)
+        tap("Filter Players: All"); text("Search players", "other"); tap("Other person"); tap("Done")
+        await("Cross-filter empty result") { find("No matching rounds") != null }
+        check("Course and player selections narrow each other", find("No matching rounds") != null)
+        capture("filters-04-empty")
+        tap("Filter Courses: Recovery Park"); tap("Clear courses"); tap("Done")
+        await("Other person's rounds return") { find("Other Park") != null }
+        check("Clearing a course filter restores eligible rounds", find("Other Park") != null)
+        runOnMainSync { activity.finish() }
+    }
+    private fun filterWorkflow(activity: MainActivity) {
+        tap("History")
+        tap("Filter Courses: All"); text("Search courses", "recovery"); tap("Recovery Park"); tap("Done")
+        tap("Filter Players: All"); text("Search players", "maja"); tap("Maja")
+        check("Selecting an option keeps the searchable dropdown open", find("Search players") != null && find("Done") != null)
+        capture("filters-01-search-keyboard")
+        text("Search players", ""); tap("Kalle"); tap("Done")
+        await("Filters selected") { find("Filter Players: Kalle, Maja") != null && find("Filter Courses: Recovery Park") != null }
+        hideKeyboard(activity)
+        SystemClock.sleep(900)
+        val window = Rect().also { uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+        shell("input swipe ${window.centerX()} ${(window.height() * .75).toInt()} ${window.centerX()} ${(window.height() * .45).toInt()} 600")
+        SystemClock.sleep(1200)
+        fun dates(): List<String> {
+            if (android.os.Build.VERSION.SDK_INT >= 33) uiAutomation.clearCache()
+            val result = mutableListOf<String>()
+            fun walk(n: AccessibilityNodeInfo?) {
+                if (n == null) return
+                val r = Rect().also(n::getBoundsInScreen)
+                if (n.isVisibleToUser && r.height() > 0 && r.top > window.height() * .25 && r.bottom < window.height() * .8)
+                    n.text?.toString()?.takeIf { it.contains("Blue ·") }?.let(result::add)
+                for (i in 0 until n.childCount) walk(n.getChild(i))
+            }
+            walk(uiAutomation.rootInActiveWindow); return result
+        }
+        val anchor = dates()
+        check("Chosen courses and people show matching history rows", anchor.isNotEmpty())
+        capture("filters-02-selected")
+        tap(anchor[anchor.size / 2]); await("Scorecard opened") { find("Round settings") != null }
+        tap("Back")
+        await("Filters restored") { find("Filter Players: Kalle, Maja") != null && find("Filter Courses: Recovery Park") != null }
+        await("Anchor restored") { dates() == anchor }
+        check("Dropdown selections and scroll survive a scorecard visit", dates() == anchor)
+        tap("Filter Players: Kalle, Maja")
+        await("Search dropdown reopened") { find("Search players") != null }
+        check("Dropdown search survives reopening", find("Search players") != null)
+        tap("Done")
+        capture("filters-03-returned")
+    }
+    private fun recoveryChecks() {
+        val course = Course(id = "recovery", name = "Recovery Park", layout = "Blue", pars = List(9) { 3 })
+        val people = listOf(Player("a", "Kalle"), Player("b", "Maja"))
+        val partial = Round(course = course, players = listOf("a", "b")).next()
+        val before = Book(courses = listOf(course), players = people,
+            rounds = (0 until 200).map { partial.copy(id = "history-$it", started = 1700000000000L + it * 86400000L) },
+            draft = course.copy(id = "draft", name = "Draft course"), importImages = listOf("missing.jpg"), importNote = "Keep this note",
+            catalogSeen = CourseCatalog.courses.map { it.id }.toSet())
+        ScoreStore(targetContext).change { before }
+        targetContext.getSharedPreferences("preferences", 0).edit().clear().commit()
+        val activity = launch()
+        await("Initial course browsing") { find("Courses") != null }
+        check("Initial course browsing does not request location", find("Courses") != null && activity.locationError == null && !activity.locating)
+        tap("Find nearby courses")
+        await("Location permission prompt") { find("Don’t allow") != null || find("Don't allow") != null }
+        tap(if (find("Don’t allow") != null) "Don’t allow" else "Don't allow")
+        await("Denied location action") { find("App permissions") != null }
+        check("Denied location names the permission recovery", activity.locationError == LocationProblem.Permission && activity.store.book.active == null)
+        capture("recovery-01-permission")
+        val appMonitor = addMonitor(android.content.IntentFilter(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { addDataScheme("package") }, ActivityResult(Activity.RESULT_CANCELED, null), true)
+        tap("App permissions")
+        check("Permission recovery targets application settings", appMonitor.hits == 1)
+        removeMonitor(appMonitor)
+        shell("pm grant dev.kalle.discgolf android.permission.ACCESS_COARSE_LOCATION")
+        shell("pm grant dev.kalle.discgolf android.permission.ACCESS_FINE_LOCATION")
+        shell("cmd location set-location-enabled false")
+        runOnMainSync { activity.locate() }
+        await("Disabled services action") { find("Location settings") != null }
+        val locationMonitor = addMonitor(android.content.IntentFilter(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS), ActivityResult(Activity.RESULT_CANCELED, null), true)
+        tap("Location settings")
+        check("Disabled services target location settings", locationMonitor.hits == 1 && activity.locationError == LocationProblem.Services)
+        removeMonitor(locationMonitor)
+        shell("cmd location set-location-enabled true")
+        shell("appops set com.android.shell android:mock_location allow")
+        shell("cmd location providers add-test-provider gps")
+        shell("cmd location providers add-test-provider network")
+        try {
+            shell("cmd location providers set-test-provider-enabled gps true")
+            shell("cmd location providers set-test-provider-enabled network false")
+            var fixes = 0
+            runOnMainSync { activity.locationResult = { fixes++ }; activity.locate() }
+            SystemClock.sleep(21000)
+            await("Timed-out location action") { find("Retry") != null }
+            check("A timeout offers Retry and retains the pending location target", activity.locationError == LocationProblem.Timeout && activity.locationResult != null)
+            tap("Retry")
+            check("Retry starts a new harmless lookup", activity.locating && fixes == 0 && activity.store.book.active == null)
+            shell("cmd location providers set-test-provider-location gps --location 59.8,17.6 --accuracy 5000")
+            await("Approximate fix") { activity.locationError == LocationProblem.Approximate }
+            check("An approximate fix offers app permissions without choosing a course", find("App permissions") != null && activity.location == null && fixes == 0)
+            SystemClock.sleep(1200) // The production subscription requests fixes at least one second apart.
+            shell("cmd location providers set-test-provider-location gps --location 59.8,17.6 --accuracy 10")
+            await("Precise fix after retry") { fixes == 1 }
+            check("A repaired lookup delivers its original target once", activity.location != null && activity.locationResult == null && activity.store.book.active == null)
+        } finally {
+            shell("cmd location providers remove-test-provider gps")
+            shell("cmd location providers remove-test-provider network")
+        }
+        filterWorkflow(activity)
+        tap("Courses"); tap("Continue course setup")
+        await("Draft opened") { find("Course name") != null }
+        hideKeyboard(activity)
+        await("Cloud initialized") { !activity.cloud.state.value.busy }
+        runOnMainSync { activity.cloud.state.value = activity.cloud.state.value.copy(allowed = true, models = listOf(ChatModel("fixture", "Fixture")), model = "fixture") }
+        reveal("Read course"); tap("Read course")
+        await("Missing photo repair") { find("Replace photos") != null }
+        check("Missing photo offers photo repair without Connection", find("Connection") == null && activity.store.book.draft == before.draft && activity.store.book.importImages == before.importImages)
+        capture("recovery-03-photo-repair")
+        tap("Replace photos")
+        SystemClock.sleep(600)
+        shell("input keyevent 4")
+        await("Photo picker cancelled") { find("Replace photos") != null }
+        check("Cancelling photo repair preserves draft and does not infer", activity.store.book.draft == before.draft && activity.store.book.importNote == before.importNote && !activity.cloud.state.value.busy)
+        val oversized = File(targetContext.filesDir, "course-images/oversized.jpg")
+        oversized.parentFile!!.mkdirs()
+        java.io.RandomAccessFile(oversized, "rw").use { it.setLength(21L * 1024 * 1024) }
+        runOnMainSync { activity.store.change { it.copy(importImages = listOf("oversized.jpg")) } }
+        tap("Read course")
+        await("Oversized photo repair") { find("Course photos: A course image is too large. Remove it and choose a smaller photo.") != null }
+        check("Oversized photos fail locally without inference or Connection", find("Connection") == null && !activity.cloud.state.value.busy && activity.store.book.draft == before.draft)
+        oversized.delete()
+        runOnMainSync { activity.store.change { it.copy(importImages = before.importImages) } }
+        tap("Back"); tap("Settings")
+        reveal("Restore scorebook…")
+        capture("recovery-04-transfer-controls")
+        check("Settings offers explicit export and reviewed restore", find("Export scorebook") != null && find("Restore scorebook…") != null)
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
     }
     private fun historyChecks() {
         val a = Player("a","Kalle"); val b = Player("b","Olle")
