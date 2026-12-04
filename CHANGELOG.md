@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 — 2026-12-04
+
+- Refresh the public Android APK from the current app, including UDisc CSV import, scorebook export/restore and searchable history filters.
+- Increase Android versionCode to 2 while retaining the package ID and original signing certificate for compatible updates.
+- Retain the stable `Ace-Card.apk` download name and publish matching checksums.
+
 ## 0.1.0 — 2026-12-01
 
 First GitHub release of Ace Card.
