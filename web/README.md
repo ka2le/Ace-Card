@@ -4,7 +4,7 @@ A static GitHub Pages app. No build, account, API key, application server or run
 
 ## Outcome contract
 
-Play a real round with a saved group on a bundled or manually entered course; adjust from par, record the group together, revisit holes, correct the card, keep a partial round, resume it, finish it and find it in player history. Courses and layouts are editable in place. The Android app’s researched 16-course / 22-layout catalog, Barlow fonts, score symbols, amber disc and green actions supply the identity and data.
+Play a real round with a saved group on a bundled or manually entered course; adjust from par, record the group together, revisit holes, correct the card, keep a partial round, resume it, finish it and find it in player history. Courses open Android's Course layout editor; players open their profile. Valid edits persist immediately, incomplete course drafts survive leaving, and live course corrections retain entered results relative to par. The Android app's 16-course / 22-layout catalog, Barlow fonts, score symbols, near-black actions, pastel hole bands and amber disc supply the identity and data.
 
 Scores, layout snapshots, players, active rounds and course drafts persist in an app-specific IndexedDB database (`acecard-web-scorebook-v1`). Small browsing and input drafts use `acecard-web-ui-v1` in localStorage. Browser storage is device-local and can be evicted; there is no phone sync. An atomic revision check rejects stale writes from another tab. Failed saves keep the previously persisted scorebook.
 
@@ -29,7 +29,9 @@ The preview is at `http://127.0.0.1:4187/Ace-Card/`. `PORT` can override the loc
 
 ## Browser behavior
 
-`Screen / Fullscreen` explains touch and keyboard use, requests fullscreen directly, and tracks actual `fullscreenchange` events, including Esc. Unsupported browsers retain normal scoring. Layout reflows with window / orientation changes; scoring and input drafts are independent of viewport size. A manifest supports browsers that offer home-screen installation.
+`Fullscreen` / `Exit fullscreen` is one action within the existing settings surfaces. There is no permanent website header, fullscreen toolbar or added menu solely for fullscreen. Actual `fullscreenchange` events update its state without rerendering editors or losing selection. Unsupported or restricted requests report the specific failure and retain scores. `Keep screen on` uses the browser's Screen Wake Lock API while the live round is visible; browser support and permission policy govern availability. Layout reflows with window / orientation changes while retaining scores and drafts. A manifest supports browsers that offer home-screen installation.
+
+History uses Android's anchored, searchable course/layout and player multi-selection filters. Courses, players and throwing order support hold-and-drag reordering, with Alt+ArrowUp/Down on the focused item as a keyboard alternative. Course/player deletion confirms as on Android, followed by Undo; saved-round deletion remains immediate with Undo.
 
 After the first successful online load, a service worker caches only the app shell at its own project path. It neither intercepts other Pages projects nor deletes their caches. Updates use network-first retrieval, with cached files as an offline fallback. Browser offline/storage support varies.
 
@@ -37,6 +39,10 @@ After the first successful online load, a service worker caches only the app she
 
 Location suggestions, map UI and photo / ChatGPT AI are outside this web pass. No server, worker backend, proxy or embedded secret is used. Core manual course entry and scoring work without these capabilities. There is no automatic cloud sync or background Android integration.
 
-The bundled catalog comes from `app/src/main/java/dev/kalle/discgolf/CourseCatalog.kt`; course attribution is retained in each course’s options. Fonts are bundled under `assets/barlow-OFL.txt`.
+The bundled catalog comes from `app/src/main/java/dev/kalle/discgolf/CourseCatalog.kt`; course attribution is retained in Course layout. Fonts are bundled under `assets/barlow-OFL.txt`.
+
+## Reusable Android references
+
+The durable local library is [Ace Card UI reference README](<E:/Codex/App UI Reference/ace-card/README.md>). It indexes original Android PNGs, source/APK/device provenance, reproduction steps and separate before/after web captures for portfolio and future project reuse. It records actual rendered state when an early capture's filename preceded a completed transition. No APK, emulator data, real account content or test fixture is shipped with the website.
 
 See [VERIFICATION.md](VERIFICATION.md) for the actual checks and their limits.

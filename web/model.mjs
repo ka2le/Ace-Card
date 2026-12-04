@@ -18,6 +18,18 @@ export const score = (r,p,h=r.hole) => r.scores[p]?.[h] ?? r.course.pars[h];
 export const counts = (r,p,h) => r.recorded.includes(h) || (r.assumeCurrentPar !== false && h === r.hole) || r.scores[p]?.[h] != null;
 export const total = (r,p) => sum(r.course.pars.map((_,h) => counts(r,p,h) ? score(r,p,h) : 0));
 export const delta = (r,p) => sum(r.course.pars.map((par,h) => counts(r,p,h) ? score(r,p,h)-par : 0));
+// App.kt HistoryFilter contracts: alternatives inside a filter, intersection across filters.
+export const historyMatching=(b,courses=[],players=[])=>b.rounds.slice().reverse().filter(r=>(!courses.length||courses.includes(r.course.id))&&(!players.length||r.players.some(p=>players.includes(p))));
+export function historyChoices(b,type){
+  if(type==='players'){
+    const played=new Set(b.rounds.flatMap(r=>r.players));
+    return b.players.filter(p=>played.has(p.id)).map(p=>({id:p.id,name:p.name||'Unnamed player',detail:p.removed?'Removed player':''})).sort((a,c)=>a.name.toLowerCase().localeCompare(c.name.toLowerCase()));
+  }
+  return [...new Set(b.rounds.map(r=>r.course.id))].map(id=>{
+    const snapshots=b.rounds.filter(r=>r.course.id===id).map(r=>r.course),current=b.courses.find(c=>c.id===id)||snapshots.at(-1);
+    return {id,name:current.name,detail:[...new Set(snapshots.map(c=>c.layout))].join(' · '),searchable:`${current.name} ${snapshots.map(c=>`${c.name} ${c.layout}`).join(' ')}`};
+  }).sort((a,c)=>a.name.toLowerCase().localeCompare(c.name.toLowerCase()));
+}
 export function setScore(r,p,h,value) {
   if (!r.players.includes(p) || h < 0 || h >= r.course.pars.length || !Number.isInteger(value) || value < 1 || value > 30) throw Error('Use a score from 1 to 30.');
   const row = r.scores[p] ||= Array(r.course.pars.length).fill(null);
@@ -69,6 +81,34 @@ export function replacePlayer(r,index,p) {
 export function removePlayer(r,p) {
   r.players=r.players.filter(x=>x!==p); delete r.scores[p];
   if(!r.players.length) r.recorded=[];
+}
+// Match Android Round.revisedCourse: retain each entered result relative to par.
+export function reviseCourse(r,c){
+  const removed=r.course.pars.findIndex((_,h)=>h>=c.pars.length&&(r.recorded.includes(h)||Object.values(r.scores).some(row=>row[h]!=null)));
+  if(removed>=0)throw Error(`Hole ${removed+1} has recorded scores. Keep that hole or finish this round before shortening the course.`);
+  const scores=Object.fromEntries(Object.entries(r.scores).map(([p,row])=>[p,c.pars.map((par,h)=>{
+    if(row[h]==null)return null;
+    const value=row[h]+par-r.course.pars[h];
+    if(value<1||value>30)throw Error(`Hole ${h+1} would have ${value} throws. Change its par or correct its score first.`);
+    return value;
+  })]));
+  const changes={};c.pars.forEach((par,h)=>{const original=r.parChanges[h]??r.course.pars[h];if(original!=null&&original!==par)changes[h]=original;});
+  r.course=clone(c);r.scores=scores;r.parChanges=changes;r.hole=Math.min(r.hole,c.pars.length-1);r.recorded=r.recorded.filter(h=>h<c.pars.length);
+}
+// ScoreStore.draft/saveCourse: incomplete edits stay in draft; valid existing edits save in place.
+export function courseDraftProblem(b) {
+  if(!b.draft?.name.trim())return '';
+  try {const c=b.draft;validCourse(c);if(b.active?.course.id===c.id&&b.active.course.layoutId===c.layoutId)reviseCourse(clone(b.active),c);return '';}
+  catch(e){return e.message;}
+}
+export function applyCourseDraft(b,finish=false) {
+  const c=b.draft;if(!c)return;
+  if(!c.name.trim()){if(finish)throw Error('Enter a course name.');return;}
+  const problem=courseDraftProblem(b);if(problem){if(finish)throw Error(problem);return;}
+  const index=b.courses.findIndex(saved=>saved.id===c.id);
+  if(index>=0)b.courses[index]=clone(c);else if(finish)b.courses.push(clone(c));
+  if(b.active?.course.id===c.id&&b.active.course.layoutId===c.layoutId)reviseCourse(b.active,c);
+  if(finish)delete b.draft;
 }
 export function result(s,p) {
   const d=s-p;
