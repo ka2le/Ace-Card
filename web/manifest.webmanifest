@@ -1,0 +1,1 @@
+{"id":"./","name":"Ace Card","short_name":"Ace Card","description":"Your disc golf scorebook, saved in this browser.","start_url":"./","scope":"./","display":"standalone","background_color":"#FCFBF8","theme_color":"#FCFBF8","icons":[{"src":"./assets/ace-card.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
