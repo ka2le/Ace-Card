@@ -36,30 +36,35 @@ function navigate(view){ui.view=view;ui.editScore=null;saveUI();if(location.hash
 function playerName(p){return book.players.find(x=>x.id===p)?.name||'Unnamed player';}
 function avatar(p,index){const name=playerName(p), words=name.trim().split(/\s+/), initials=words.length>1?words[0][0]+words[1][0]:name.slice(0,2);return `<span class="avatar" style="background:${colors[index%colors.length]}">${esc(initials.toUpperCase())}</span>`;}
 function mark(s,p){return `<span class="scoremark ${M.result(s,p)}" aria-label="${s} throws, ${M.relative(s-p)} to par">${s}</span>`;}
-function stepper(r,p,h,scope='live'){
+function stepper(r,p,h,scope='live',context=scope){
   const s=M.score(r,p,h), data=`data-player="${esc(p)}" data-hole="${h}" data-round="${esc(r.id)}" data-scope="${scope}"`;
-  return `<div class="stepper">${button('−','score',`${data} data-delta="-1" aria-label="Subtract a throw for ${esc(playerName(p))}, hole ${h+1}" ${s<=1?'disabled':''}`)}${mark(s,r.course.pars[h])}${button('+','score',`${data} data-delta="1" aria-label="Add a throw for ${esc(playerName(p))}, hole ${h+1}" ${s>=30?'disabled':''}`)}</div>`;
+  return `<div class="stepper">${button('−','score',`${data} data-delta="-1" data-focus="step-${context}-${esc(r.id)}-${esc(p)}-${h}-minus" aria-label="Subtract a throw for ${esc(playerName(p))}, hole ${h+1}" ${s<=1?'disabled':''}`)}${mark(s,r.course.pars[h])}${button('+','score',`${data} data-delta="1" data-focus="step-${context}-${esc(r.id)}-${esc(p)}-${h}-plus" aria-label="Add a throw for ${esc(playerName(p))}, hole ${h+1}" ${s>=30?'disabled':''}`)}</div>`;
 }
 function summary(b){return `${b.rounds.length} saved round${b.rounds.length===1?'':'s'} (${b.rounds.filter(r=>!r.finished).length} partial), ${b.courses.length} courses, ${b.players.length} players${b.active?`, active round on ${b.active.course.name}`:''}${b.draft?', one course draft':''}${b.images.length?`, ${b.images.length} draft photos`:''}.`;}
 function courseEditor(c,isDraft=false){
-  const cid=isDraft?'draft':c.id;
+  const cid=isDraft?'draft':c.id, ref=isDraft?'draft':`saved-${c.id}`;
   return `<div class="editor">
-    <div class="editor-tools">${field('Layout name',c.layout,'text',`data-field="layout-name" data-course="${cid}" data-focus="layout-${cid}" maxlength="200"`)}${field('Holes',c.pars.length,'number',`data-field="holes" data-course="${cid}" data-focus="holes-${cid}" min="1" max="36" inputmode="numeric"`)}</div>
-    <div class="pars">${c.pars.map((p,h)=>`<label><span>${h+1}</span><input type="number" value="${p}" min="1" max="9" inputmode="numeric" aria-label="Par for hole ${h+1}" data-field="par" data-course="${cid}" data-hole="${h}" data-focus="par-${cid}-${h}"></label>`).join('')}</div>
+    <div class="editor-tools">${field('Layout name',c.layout,'text',`data-field="layout-name" data-course="${esc(cid)}" data-draft="${isDraft}" data-focus="layout-${esc(ref)}" maxlength="200"`)}${field('Holes',c.pars.length,'number',`data-field="holes" data-course="${esc(cid)}" data-draft="${isDraft}" data-focus="holes-${esc(ref)}" min="1" max="36" inputmode="numeric"`)}</div>
+    <div class="pars">${c.pars.map((p,h)=>`<label><span>${h+1}</span><input type="number" value="${p}" min="1" max="9" inputmode="numeric" aria-label="Par for hole ${h+1}" data-field="par" data-course="${esc(cid)}" data-draft="${isDraft}" data-hole="${h}" data-focus="par-${esc(ref)}-${h}"></label>`).join('')}</div>
     <p class="quiet">${c.pars.length} holes · Par ${M.sum(c.pars)}${book.active?.course.id===c.id?' · Changes apply to future rounds. The current scorecard keeps its layout.':''}</p>
-    ${!c.parsVerified?button('Use these pars','verify',`data-course="${cid}"`):''}
-    <div class="row">${!isDraft?button('Add layout','add-layout',`data-course="${cid}"`):''}${isDraft?primary('Add to courses','save-course'):''}</div>
-    <div class="row">${!isDraft?`${button('Move up','move-course',`data-course="${cid}" data-direction="-1" ${book.courses[0].id===c.id?'disabled':''}`)}${button('Move down','move-course',`data-course="${cid}" data-direction="1" ${book.courses.at(-1).id===c.id?'disabled':''}`)}`:''}${button(isDraft?'Discard draft':'Delete course',isDraft?'discard-draft':'delete-course',`class="link danger" data-course="${cid}" ${!isDraft&&book.active?.course.id===c.id?'disabled aria-description="End this course’s active round first"':''}`)}</div>
+    ${!c.parsVerified?button('Use these pars','verify',`data-course="${esc(cid)}" data-draft="${isDraft}"`):''}
+    <div class="row">${!isDraft?button('Add layout','add-layout',`data-course="${esc(cid)}" data-draft="${isDraft}"`):''}${!isDraft&&M.layouts(c).length>1?button('Delete this layout','delete-layout',`class="link danger" data-course="${esc(cid)}" data-draft="${isDraft}" aria-label="Delete layout ${esc(c.layout)}"`):''}${isDraft?primary('Add to courses','save-course'):''}</div>
+    <div class="row">${!isDraft?`${button('Move up','move-course',`data-course="${esc(cid)}" data-draft="${isDraft}" data-direction="-1" ${book.courses[0].id===c.id?'disabled':''}`)}${button('Move down','move-course',`data-course="${esc(cid)}" data-draft="${isDraft}" data-direction="1" ${book.courses.at(-1).id===c.id?'disabled':''}`)}`:''}${button(isDraft?'Discard draft':'Delete course',isDraft?'discard-draft':'delete-course',`class="link danger" data-course="${esc(cid)}" data-draft="${isDraft}" ${!isDraft&&book.active?.course.id===c.id?'disabled aria-description="End this course’s active round first"':''}`)}</div>
   </div>`;
 }
+function layoutChoice(c, label='Layout') {
+  const options=M.layouts(c);
+  return options.length>1?`<label class="field-label">${label}<select class="layout-select" data-field="layout" data-course="${esc(c.id)}" data-focus="layout-select-saved-${esc(c.id)}" aria-label="${label} for ${esc(c.name)}">${options.map(l=>`<option value="${esc(l.id)}" ${l.id===c.layoutId?'selected':''}>${esc(l.name)} · ${l.pars.length} holes · Par ${M.sum(l.pars)}</option>`).join('')}</select></label>`:`<div class="meta">${esc(c.layout)} · ${c.pars.length} holes · Par ${M.sum(c.pars)}</div>`;
+}
 function courseRow(c,isDraft=false){
-  const cid=isDraft?'draft':c.id, active=book.active?.course.id===c.id&&!isDraft, options=M.layouts(c);
+  const cid=isDraft?'draft':c.id, ref=isDraft?'draft':`saved-${c.id}`, active=book.active?.course.id===c.id&&!isDraft;
+  const displayed=active?book.active.course:c;
   return `<article class="course ${active?'active':''} ${isDraft?'draft':''}" style="${active?`--hole:${holes[book.active.hole%holes.length]}`:''}">
-    <div class="course-line"><div class="grow"><input class="title-input" value="${esc(c.name)}" placeholder="Course name" aria-label="${isDraft?'New course name':`Course name: ${esc(c.name)}`}" data-field="course-name" data-course="${cid}" data-focus="course-${cid}" maxlength="200">${!isDraft?`<div class="meta quiet">${esc(c.area)}</div>`:''}</div>${!isDraft?button(c.starred?'★':'☆','star',`class="star" aria-label="Favourite ${esc(c.name)}" aria-pressed="${c.starred}" data-course="${cid}"`):''}</div>
-    ${isDraft?courseEditor(c,true):`${options.length>1?`<label class="field-label">Layout<select class="layout-select" data-field="layout" data-course="${cid}" data-focus="layout-select-${cid}" aria-label="Layout for ${esc(c.name)}">${options.map(l=>`<option value="${esc(l.id)}" ${l.id===c.layoutId?'selected':''}>${esc(l.name)} · ${l.pars.length} holes · Par ${M.sum(l.pars)}</option>`).join('')}</select></label>`:`<div class="meta">${esc(c.layout)} · ${c.pars.length} holes · Par ${M.sum(c.pars)}</div>`}
-    <div class="par-profile" aria-hidden="true">${c.pars.map(p=>`<i style="height:${p*4}px"></i>`).join('')}</div>
-    <div class="course-bottom"><span class="quiet">${active?`In play · ${book.active.course.layout} · Hole ${book.active.hole+1}`:!c.parsVerified?'Check pars before playing':''}</span>${active?primary('Continue','continue'):primary(book.active?'Start new':'Start','start',`data-course="${cid}" ${!c.parsVerified?'disabled aria-description="Open Course options and check the pars first"':''}`)}</div>
-    <details class="course-options" data-key="course-options-${cid}"><summary>Course options</summary>${courseEditor(c)}${/^https?:/.test(c.source)?`<a href="${esc(c.source)}" target="_blank" rel="noopener">Course source</a>`:''}</details>`}
+    <div class="course-line"><div class="grow"><input class="title-input" value="${esc(c.name)}" placeholder="Course name" aria-label="${isDraft?'New course name':`Course name: ${esc(c.name)}`}" data-field="course-name" data-course="${esc(cid)}" data-draft="${isDraft}" data-focus="course-${esc(ref)}" maxlength="200">${!isDraft?`<div class="meta quiet">${esc(c.area)}</div>`:''}</div>${!isDraft?button(c.starred?'★':'☆','star',`class="star" aria-label="Favourite ${esc(c.name)}" aria-pressed="${c.starred}" data-course="${esc(cid)}" data-draft="${isDraft}"`):''}</div>
+    ${isDraft?courseEditor(c,true):`${active?`<div class="meta">${esc(displayed.layout)} · ${displayed.pars.length} holes · Par ${M.sum(displayed.pars)}</div>`:layoutChoice(c)}
+    <div class="par-profile" aria-hidden="true">${displayed.pars.map(p=>`<i style="height:${p*4}px"></i>`).join('')}</div>
+    <div class="course-bottom"><span class="quiet">${active?`In play · Hole ${book.active.hole+1}`:!c.parsVerified?'Check pars before playing':''}</span>${active?primary('Continue','continue'):primary(book.active?'Start new':'Start','start',`data-course="${esc(cid)}" data-draft="${isDraft}" ${!c.parsVerified?'disabled aria-description="Open Course options and check the pars first"':''}`)}</div>
+    <details class="course-options" data-key="course-options-${esc(cid)}"><summary>Course options</summary>${active&&M.layouts(c).length>1?layoutChoice(c,'Layout for next round'):''}${courseEditor(c)}${/^https?:/.test(c.source)?`<a href="${esc(c.source)}" target="_blank" rel="noopener">Course source</a>`:''}</details>`}
   </article>`;
 }
 function coursesView(){
@@ -88,7 +93,7 @@ function historyView(){
 }
 function groupEditor(r){
   const roster=book.players.filter(p=>!p.removed);
-  return `<details class="group-editor" data-key="group-${r.id}" ${r.players.length?'':'open'}><summary>${r.players.length?'Add & edit players':'Choose your group'}</summary>${r.players.length?`<div>${r.players.map((p,i)=>`<div class="roster-slot"><select aria-label="Player in position ${i+1}" data-field="roster-replace" data-index="${i}" data-focus="roster-${i}">${book.players.filter(x=>!x.removed||x.id===p).map(x=>`<option value="${esc(x.id)}" ${x.id===p?'selected':''}>${esc(x.name||'Unnamed player')}</option>`).join('')}</select>${button('↑','roster-move',`data-player="${esc(p)}" data-direction="-1" aria-label="Move ${esc(playerName(p))} earlier" ${i===0?'disabled':''}`)}${button('↓','roster-move',`data-player="${esc(p)}" data-direction="1" aria-label="Move ${esc(playerName(p))} later" ${i===r.players.length-1?'disabled':''}`)}${button('Remove','roster-remove',`class="link danger" data-player="${esc(p)}"`)}</div>`).join('')}</div>`:''}
+  return `<details class="group-editor" data-key="group-${esc(r.id)}" ${r.players.length?'':'open'}><summary>${r.players.length?'Add & edit players':'Choose your group'}</summary>${r.players.length?`<div>${r.players.map((p,i)=>`<div class="roster-slot"><select aria-label="Player in position ${i+1}" data-field="roster-replace" data-index="${i}" data-focus="roster-${i}">${book.players.filter(x=>!x.removed||x.id===p).map(x=>`<option value="${esc(x.id)}" ${x.id===p?'selected':''}>${esc(x.name||'Unnamed player')}</option>`).join('')}</select>${button('↑','roster-move',`data-player="${esc(p)}" data-direction="-1" aria-label="Move ${esc(playerName(p))} earlier" ${i===0?'disabled':''}`)}${button('↓','roster-move',`data-player="${esc(p)}" data-direction="1" aria-label="Move ${esc(playerName(p))} later" ${i===r.players.length-1?'disabled':''}`)}${button('Remove','roster-remove',`class="link danger" data-player="${esc(p)}"`)}</div>`).join('')}</div>`:''}
   <div class="roster-options">${roster.filter(p=>!r.players.includes(p.id)).map(p=>button(`+ ${esc(p.name||'Unnamed player')}`,'roster-add',`data-player="${esc(p.id)}"`)).join('')}</div>
   <form class="inline-create" data-form="round-player"><input name="name" placeholder="New player name" aria-label="New player name" required maxlength="200" value="${esc(ui.roundPlayer||'')}" data-field="round-player" data-focus="round-player">${button('+ Add to group','submit-round-player')}</form>${r.recorded.length?'<p class="quiet">New players start on par for recorded holes. Replacing a name keeps that slot’s scores; choosing someone already playing swaps the order.</p>':''}</details>`;
 }
@@ -96,16 +101,16 @@ function scorecard(r,scope='saved'){
   const live=scope==='live';let editor='';
   if(ui.editScore?.round===r.id&&r.players.includes(ui.editScore.player)) {
     const {player:p,hole:h}=ui.editScore;
-    editor=`<div class="score-editor"><div class="row spread"><p><strong>${esc(playerName(p))}</strong> · Hole ${h+1} · Par ${r.course.pars[h]}</p>${button('Done','close-score')}</div>${stepper(r,p,h,scope)}${r.scores[p]?.[h]==null?button('Record par','record-par',`data-player="${esc(p)}" data-hole="${h}" data-round="${r.id}" data-scope="${scope}"`):''}</div>`;
+    editor=`<div class="score-editor"><div class="row spread"><p><strong>${esc(playerName(p))}</strong> · Hole ${h+1} · Par ${r.course.pars[h]}</p>${button('Done','close-score')}</div>${stepper(r,p,h,scope,'card-editor')}${r.scores[p]?.[h]==null?button('Record par','record-par',`data-player="${esc(p)}" data-hole="${h}" data-round="${esc(r.id)}" data-scope="${scope}"`):''}</div>`;
   }
-  return `<div class="scorecard-section"><div class="card-scroll" role="region" aria-label="Scorecard; scroll horizontally for more holes" tabindex="0"><table><thead><tr><th scope="col">Player / Hole</th>${r.course.pars.map((_,h)=>`<th scope="col">${live?button(String(h+1),'jump',`data-hole="${h}" aria-label="Play hole ${h+1}" ${h===r.hole?'aria-current="true" style="border-radius:50%;background:#f7b500"':''}`):h+1}</th>`).join('')}<th scope="col">Total</th></tr><tr class="par-row"><th scope="row">Par</th>${r.course.pars.map(p=>`<td>${p}</td>`).join('')}<td>${M.sum(r.course.pars)}</td></tr></thead><tbody>${r.players.map((p,i)=>`<tr><th scope="row" style="background:${colors[i%colors.length]}">${esc(playerName(p))}<span class="card-total">${M.total(r,p)} · ${M.relative(M.delta(r,p))}</span></th>${r.course.pars.map((par,h)=>`<td>${button(r.scores[p]?.[h]!=null||r.recorded.includes(h)?mark(M.score(r,p,h),par):(live&&r.assumeCurrentPar!==false&&h===r.hole?mark(par,par):'<span class="quiet">·</span>'),'edit-score',`data-round="${r.id}" data-player="${esc(p)}" data-hole="${h}" aria-label="${esc(playerName(p))}, hole ${h+1}: ${r.scores[p]?.[h]??(r.recorded.includes(h)?M.score(r,p,h):'unplayed')}. Edit score"`)}</td>`).join('')}<td class="card-total">${M.total(r,p)}<br><small>${M.relative(M.delta(r,p))}</small></td></tr>`).join('')}</tbody></table></div>${editor}<div class="legend"><span><i style="--result:#c2daf4"></i>Ace</span><span><i style="--result:#a9ddcb"></i>Eagle+</span><span><i style="--result:#cde8c2"></i>Birdie</span><span><i style="--result:#e8e7e2;border-radius:2px"></i>Par</span><span><i style="--result:#f5cdc8;border-radius:0"></i>Bogey</span><span><i style="--result:#ddcfef;border-radius:0"></i>Double</span><span><i style="--result:#e2cfba;border-radius:0"></i>Triple+</span></div>${live?'<p class="quiet">Totals include the displayed hole at par and any entered scores. Dots are unplayed. Tap a score to correct it, or a hole number to jump.</p>':'<p class="quiet">Tap a score to correct it. Dots are unplayed; partial totals include only entered scores.</p>'}</div>`;
+  return `<div class="scorecard-section"><div class="card-scroll" role="region" aria-label="Scorecard; scroll horizontally for more holes" tabindex="0"><table><thead><tr><th scope="col">Player / Hole</th>${r.course.pars.map((_,h)=>`<th scope="col">${live?button(String(h+1),'jump',`data-hole="${h}" aria-label="Play hole ${h+1}" ${h===r.hole?'aria-current="true" style="border-radius:50%;background:#f7b500"':''}`):h+1}</th>`).join('')}<th scope="col">Total</th></tr><tr class="par-row"><th scope="row">Par</th>${r.course.pars.map(p=>`<td>${p}</td>`).join('')}<td>${M.sum(r.course.pars)}</td></tr></thead><tbody>${r.players.map((p,i)=>`<tr><th scope="row" style="background:${colors[i%colors.length]}">${esc(playerName(p))}<span class="card-total">${M.total(r,p)} · ${M.relative(M.delta(r,p))}</span></th>${r.course.pars.map((par,h)=>`<td>${button(r.scores[p]?.[h]!=null||r.recorded.includes(h)?mark(M.score(r,p,h),par):(live&&r.assumeCurrentPar!==false&&h===r.hole?mark(par,par):'<span class="quiet">·</span>'),'edit-score',`data-round="${esc(r.id)}" data-player="${esc(p)}" data-hole="${h}" data-focus="cell-${esc(r.id)}-${esc(p)}-${h}" aria-label="${esc(playerName(p))}, hole ${h+1}: ${r.scores[p]?.[h]??(r.recorded.includes(h)?M.score(r,p,h):'unplayed')}. Edit score"`)}</td>`).join('')}<td class="card-total">${M.total(r,p)}<br><small>${M.relative(M.delta(r,p))}</small></td></tr>${ui.editScore?.round===r.id&&ui.editScore.player===p?`<tr class="score-editor-row"><td class="score-editor-cell" colspan="${r.course.pars.length+2}">${editor}</td></tr>`:''}`).join('')}</tbody></table></div><div class="legend"><span><i style="--result:#c2daf4"></i>Ace</span><span><i style="--result:#a9ddcb"></i>Eagle+</span><span><i style="--result:#cde8c2"></i>Birdie</span><span><i style="--result:#e8e7e2;border-radius:2px"></i>Par</span><span><i style="--result:#f5cdc8;border-radius:0"></i>Bogey</span><span><i style="--result:#ddcfef;border-radius:0"></i>Double</span><span><i style="--result:#e2cfba;border-radius:0"></i>Triple+</span></div>${live?'<p class="quiet">Totals include the displayed hole at par and any entered scores. Dots are unplayed. Tap a score to correct it, or a hole number to jump.</p>':'<p class="quiet">Tap a score to correct it. Dots are unplayed; partial totals include only entered scores.</p>'}</div>`;
 }
 function roundView(){
   const r=book.active;if(!r)return '<div class="empty"><h1>No round in progress</h1><p><a href="#courses">Choose a course</a> to start.</p></div>';
   const complete=new Set([...r.recorded,r.hole]).size===r.course.pars.length, last=r.hole===r.course.pars.length-1;
   return `<div class="round-layout-grid"><section><div class="round-head" style="--hole:${holes[r.hole%holes.length]}"><div><div class="eyebrow">Hole</div><div class="hole-number">${r.hole+1}</div></div><div class="grow"><div class="round-course">${esc(r.course.name)}</div><div class="round-layout">${esc(r.course.layout)}</div><div class="row spread"><div class="par">Par ${r.course.pars[r.hole]}</div>${button('Scorecard','live-card')}</div></div></div>
   <div class="hole-ruler" aria-label="Holes">${r.course.pars.map((_,h)=>button(String(h+1),'jump',`data-hole="${h}" class="${h===r.hole?'current':''} ${r.recorded.includes(h)?'played':''}" ${h===r.hole?'aria-current="true"':''} aria-label="Hole ${h+1}${r.recorded.includes(h)?', recorded':''}"`)).join('')}</div>
-  <div class="live-totals" aria-label="Current totals">${r.players.map(p=>`<span>${esc(playerName(p))}<strong>${M.total(r,p)} (${M.relative(M.delta(r,p))})</strong></span>`).join('')}</div>
+  ${r.players.length>=7?`<div class="live-totals" aria-label="Current totals">${r.players.map(p=>`<span>${esc(playerName(p))}<strong>${M.total(r,p)} (${M.relative(M.delta(r,p))})</strong></span>`).join('')}</div>`:''}
   <div class="scoring-list">${r.players.map((p,i)=>`<article class="score-player"><div class="who">${avatar(p,i)}<strong>${esc(playerName(p))}</strong><span class="running">${M.total(r,p)} · ${M.relative(M.delta(r,p))}</span></div>${stepper(r,p,r.hole)}</article>`).join('')}</div>
   ${groupEditor(r)}<div class="round-bottom">${button('‹','previous',`aria-label="Previous hole" ${r.hole===0?'disabled':''}`)}${primary(last&&complete?'Finish round':last?'Next unplayed hole':'Next hole',last&&complete?'finish':'next',`${!r.players.length?'disabled aria-description="Choose your group first"':''}`)}</div>
   <details class="round-settings" data-key="round-options"><summary>Round options</summary><div class="row"><a href="#courses">Courses</a>${button('End & keep scores','end','class="link"')}</div><p class="quiet">End & keep scores records this hole and keeps a partial scorecard in History.</p></details></section><aside class="card-aside"><h2>Scorecard</h2>${scorecard(r,'live')}</aside></div>`;
@@ -113,14 +118,14 @@ function roundView(){
 function savedCardView(){
   const live=ui.view==='live-card',r=live?book.active:book.rounds.find(r=>r.id===ui.cardId);
   if(!r)return '<p>This round is no longer available. <a href="#history">Open History</a></p>';
-  return `<div class="page-head scorecard-head"><div><h1>${esc(r.course.name)}</h1><p class="quiet">${esc(r.course.layout)} · ${esc(date(r.started))}<br>${live?'In progress':r.finished?'Finished':`Partial · ${r.recorded.length}/${r.course.pars.length} holes recorded`}</p></div>${button(live?'Back to hole':'Back to history',live?'continue':'back-history')}</div>${scorecard(r,live?'live':'saved')}${!live?`<div class="row">${!r.finished?button(book.active?'Resume & keep current scores':'Resume round','resume',`data-round="${r.id}"`):''}${button('Delete round','delete-round',`class="link danger" data-round="${r.id}"`)}</div>`:''}`;
+  return `<div class="page-head scorecard-head"><div><h1>${esc(r.course.name)}</h1><p class="quiet">${esc(r.course.layout)} · ${esc(date(r.started))}<br>${live?'In progress':r.finished?'Finished':`Partial · ${r.recorded.length}/${r.course.pars.length} holes recorded`}</p></div>${button(live?'Back to hole':'Back to history',live?'continue':'back-history')}</div>${scorecard(r,live?'live':'saved')}${!live?`<div class="row">${!r.finished?button(book.active?'Resume & keep current scores':'Resume round','resume',`data-round="${esc(r.id)}"`):''}${button('Delete round','delete-round',`class="link danger" data-round="${esc(r.id)}"`)}</div>`:''}`;
 }
 function scorebookView(){
   return `<div class="scorebook"><div class="page-head"><h1>Scorebook</h1></div><p>Scores stay in this browser on this device. Export a backup to keep them when clearing browser data or moving to another device. Transfers are manual; there is no automatic phone sync.</p><section class="transfer"><h2>Portable backup</h2><p>${esc(summary(book))}</p><div class="row">${button('Export scorebook','export')}<label class="file-label">Restore scorebook…<input type="file" accept=".json,application/json" data-file="archive" aria-label="Restore scorebook"></label></div><p class="quiet">Compatible with Ace Card’s Android scorebook archive. Includes current scores, courses, layouts, players and imported draft photos. Archives are unencrypted. Up to 24 MB.</p></section>
   <section class="transfer"><h2>Bring your UDisc history</h2><p>Choose UDisc’s round / scorecard CSV export. Review courses, players and rounds before merging. Existing rounds and the round in play stay in place.</p><label class="file-label">Choose UDisc CSV…<input type="file" accept=".csv,text/csv,text/plain" data-file="udisc" aria-label="Choose UDisc CSV"></label><details data-key="csv-help"><summary>CSV format & limits</summary><p class="quiet">UTF-8, comma or semicolon separated, with PlayerName, CourseName, LayoutName, Date, Total and consecutive Hole1–HoleN columns. Include the Par row for new layouts. Blank, zero and dash scores remain unplayed. Up to 8 MB / 50,000 rows. Local timestamps use this browser’s timezone. Matching names reuse saved players and layouts; identical course, layout and start time identify duplicates.</p></details></section>
   ${importFailure?`<p class="danger" role="alert">${esc(importFailure)}</p>`:''}${review?reviewView():''}
   ${book.images.length?`<section class="transfer"><h2>Course draft photos</h2><p class="quiet">Preserved from your Android archive. AI reading is unavailable on this static website.</p><div class="photo-drafts">${book.images.map(n=>`<a href="data:image/jpeg;base64,${snapshot.photos[n]}" download="${esc(n)}"><img src="data:image/jpeg;base64,${snapshot.photos[n]}" alt="Draft course photo ${esc(n)}"></a>`).join('')}</div><p>${esc(book.note)}</p>${button('Remove draft photos','clear-photos','class="link danger"')}</section>`:''}
-  <section class="transfer"><h2>Offline & display</h2><p class="quiet" id="offline-state">${esc(offline)}</p><p class="quiet">The course catalog, fonts and scoring need no account. Your browser may evict local data; exported backups remain your portable copy. Fullscreen is under Screen at the top. On touch devices, use the onscreen Exit fullscreen control; on a keyboard, Esc exits.</p><p class="quiet">Optional location, maps and photo AI are omitted in this version. Manual courses and scoring work without them.</p></section></div>`;
+  <section class="transfer"><h2>Offline & display</h2><p class="quiet" id="offline-state">${esc(offline)}</p><p class="quiet">The course catalog, fonts and scoring need no account. Your browser may evict local data; exported backups remain your portable copy. Fullscreen is at the top of the page. On touch devices, use the onscreen Exit fullscreen control; on a keyboard, Esc exits.</p><p class="quiet">Optional location, maps and photo AI are omitted in this version. Manual courses and scoring work without them.</p></section></div>`;
 }
 function reviewView(){
   if(review.type==='archive')return `<section class="review" role="region" aria-label="Review scorebook replacement"><h2>Replace this scorebook?</h2><p>In this browser: ${esc(summary(book))}</p><p>From file: ${esc(summary(review.archive.book))}</p><p>Players: ${esc(review.archive.book.players.map(p=>p.name||'Unnamed player').join(', ')||'none')}</p><p>Courses: ${esc(review.archive.book.courses.map(c=>c.name).join(', ')||'none')}</p><details data-key="review-rounds"><summary>Round details</summary>${review.archive.book.rounds.map(r=>`<p>${esc(r.course.name)} · ${esc(r.course.layout)} · ${esc(date(r.started))} · ${r.finished?'Finished':'Partial'}</p>`).join('')||'<p>No saved rounds.</p>'}</details><p>Replaces all data here, including the active round and drafts. Undo is available until your next scorebook edit.</p><div class="row">${button('Replace scorebook','apply-import','class="primary"')}${button('Cancel','cancel-import')}</div></section>`;
@@ -145,8 +150,18 @@ function download(raw,name,type='application/json'){
   const url=URL.createObjectURL(new Blob([raw],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 function focus(key){requestAnimationFrame(()=>[...main.querySelectorAll('[data-focus]')].find(e=>e.dataset.focus===key)?.focus());}
+function closeGroup(rid){const group=[...main.querySelectorAll('details[data-key]')].find(el=>el.dataset.key===`group-${rid}`);if(group)group.open=false;ui.open[`group-${rid}`]=false;saveUI();}
 function moving(array,from,to){if(from<0||to<0||to>=array.length)return;array.splice(to,0,array.splice(from,1)[0]);}
-function targetCourse(b,key){const c=key==='draft'?b.draft:b.courses.find(c=>c.id===key);if(!c)throw Error('This course is no longer available.');return c;}
+function targetCourse(b,key,isDraft=false){const c=isDraft?b.draft:b.courses.find(c=>c.id===key);if(!c)throw Error('This course is no longer available.');return c;}
+function editCourseNumber(c,key,value,hole){
+  // Retain truncated pars while entering a multi-digit hole count (e.g. 9 → 18).
+  const bufferKey=JSON.stringify([c.id,c.layoutId]);ui.parBuffers ||= {};
+  const buffer=ui.parBuffers[bufferKey] ||= [...c.pars];
+  c.pars.forEach((par,h)=>buffer[h]=par);
+  if(key==='holes')c.pars=Array.from({length:value},(_,h)=>buffer[h]??3);
+  else {c.pars[hole]=value;buffer[hole]=value;}
+  saveUI();
+}
 document.addEventListener('click',async event=>{
   const el=event.target.closest('[data-action]');if(!el)return;
   const {action,course:cid,player:p,hole,round:rid,direction}=el.dataset,h=+hole;
@@ -160,18 +175,21 @@ document.addEventListener('click',async event=>{
     if(action==='focus-draft'){focus('course-draft');return;}
     if(action==='clear-search'){ui.query='';render();return;}
     if(action==='clear-filters'){ui.historyCourse='';ui.historyPlayer='';render();return;}
-    if(action==='star'){await change(b=>{const c=targetCourse(b,cid);c.starred=!c.starred;});return;}
-    if(action==='verify'){await change(b=>targetCourse(b,cid).parsVerified=true);return;}
+    if(action==='star'){await change(b=>{const c=targetCourse(b,cid,el.dataset.draft==='true');c.starred=!c.starred;});return;}
+    if(action==='verify'){await change(b=>targetCourse(b,cid,el.dataset.draft==='true').parsVerified=true);return;}
     if(action==='save-course'){
       if(await change(b=>{if(!b.draft?.name.trim())throw Error('Give this course a name.');b.draft.name=b.draft.name.trim();b.courses.unshift(b.draft);delete b.draft;}))notify('Course added.');return;
     }
     if(action==='discard-draft'){await change(b=>delete b.draft,{undoLabel:'Course draft discarded.'});return;}
     if(action==='delete-course'){await change(b=>{if(b.active?.course.id===cid)throw Error('End this course’s round before deleting it.');b.courses=b.courses.filter(c=>c.id!==cid);if(b.lastCourse===cid)delete b.lastCourse;},{undoLabel:'Course deleted. Saved scorecards kept their layout.'});return;}
     if(action==='add-layout'){
-      await change(b=>{const c=targetCourse(b,cid),options=M.layouts(c),l={id:M.id(),name:'New layout',pars:Array(9).fill(3),source:'',parsVerified:true};Object.assign(c,M.selectLayout({...c,layouts:[...options,l]},l.id));});focus(`layout-${cid}`);return;
+      await change(b=>{const c=targetCourse(b,cid,el.dataset.draft==='true'),options=M.layouts(c),l={id:M.id(),name:'New layout',pars:Array(9).fill(3),source:'',parsVerified:true};Object.assign(c,M.selectLayout({...c,layouts:[...options,l]},l.id));});focus(`layout-saved-${cid}`);return;
+    }
+    if(action==='delete-layout'){
+      await change(b=>{const c=targetCourse(b,cid,el.dataset.draft==='true'),options=M.layouts(c).filter(l=>l.id!==c.layoutId);if(!options.length)throw Error('Keep at least one layout on this course.');const next=M.selectLayout(c,options[0].id);next.layouts=options;Object.assign(c,next);},{undoLabel:'Layout deleted. Saved scorecards kept their layout.'});return;
     }
     if(action==='move-course'){await change(b=>moving(b.courses,b.courses.findIndex(c=>c.id===cid),b.courses.findIndex(c=>c.id===cid)+ +direction));return;}
-    if(action==='start'){if(await change(b=>M.startRound(b,targetCourse(b,cid))))navigate('round');return;}
+    if(action==='start'){if(await change(b=>M.startRound(b,targetCourse(b,cid,el.dataset.draft==='true'))))navigate('round');return;}
     if(action==='continue'){navigate('round');return;}
     if(action==='live-card'){navigate('live-card');return;}
     if(action==='back-history'){navigate('history');return;}
@@ -187,12 +205,12 @@ document.addEventListener('click',async event=>{
     if(action==='roster-remove'){await change(b=>M.removePlayer(b.active,p),{undoLabel:'Player removed from this round.'});return;}
     if(action==='roster-move'){await change(b=>{const i=b.active.players.indexOf(p);moving(b.active.players,i,i+ +direction);});return;}
     if(action==='score'||action==='record-par'){
-      await change(b=>{const r=b.active?.id===rid?b.active:b.rounds.find(x=>x.id===rid);if(!r)throw Error('This round is no longer available.');M.setScore(r,p,h,action==='record-par'?r.course.pars[h]:Math.max(1,Math.min(30,M.score(r,p,h)+ +el.dataset.delta)));if(r!==b.active&&!r.finished&&r.recorded.length===r.course.pars.length)r.finished=Date.now();});return;
+      const changed=await change(b=>{const r=b.active?.id===rid?b.active:b.rounds.find(x=>x.id===rid);if(!r)throw Error('This round is no longer available.');M.setScore(r,p,h,action==='record-par'?r.course.pars[h]:Math.max(1,Math.min(30,M.score(r,p,h)+ +el.dataset.delta)));if(r!==b.active&&!r.finished&&r.recorded.length===r.course.pars.length)r.finished=Date.now();});if(changed&&book.active?.id===rid)closeGroup(rid);return;
     }
-    if(action==='next'){await change(b=>M.nextHole(b.active));return;}
+    if(action==='next'){if(await change(b=>M.nextHole(b.active)))closeGroup(book.active.id);return;}
     if(action==='previous'||action==='jump'){
       if(await change(b=>{const r=b.active;r.hole=action==='previous'?Math.max(0,r.hole-1):h;delete r.joinHole;delete r.joining;})){
-        ui.editScore=null;if(ui.view==='live-card')navigate('round');else render();
+        ui.editScore=null;closeGroup(book.active.id);if(ui.view==='live-card')navigate('round');else render();
       }return;
     }
     if(action==='end'||action==='finish'){
@@ -202,8 +220,8 @@ document.addEventListener('click',async event=>{
       }return;
     }
     if(action==='open-card'){ui.cardId=rid;navigate('card');return;}
-    if(action==='edit-score'){ui.editScore={round:rid,player:p,hole:h};render();main.querySelector('.score-editor')?.scrollIntoView({block:'nearest'});return;}
-    if(action==='close-score'){ui.editScore=null;render();return;}
+    if(action==='edit-score'){ui.editScore={round:rid,player:p,hole:h};render();main.querySelector('.score-editor')?.scrollIntoView({block:'nearest'});focus(`step-card-editor-${rid}-${p}-${h}-plus`);return;}
+    if(action==='close-score'){const selected=ui.editScore;ui.editScore=null;render();if(selected)focus(`cell-${selected.round}-${selected.player}-${selected.hole}`);return;}
     if(action==='delete-round'){
       if(await change(b=>b.rounds=b.rounds.filter(r=>r.id!==rid),{undoLabel:'Round deleted.'}))navigate('history');return;
     }
@@ -219,7 +237,7 @@ document.addEventListener('click',async event=>{
         s.book=M.clone(plan.type==='archive'?plan.archive.book:plan.plan.after);
         if(plan.type==='archive')s.photos=M.clone(plan.archive.photos);
       },{undoLabel:plan.type==='archive'?'Scorebook replaced.':'UDisc rounds imported.'});
-      if(ok){review=null;importFailure='';ui.historyCourse='';ui.historyPlayer='';render();}return;
+      if(ok){review=null;importFailure='';ui.historyCourse='';ui.historyPlayer='';if(plan.type==='archive'){ui.draftFields={};ui.parBuffers={};ui.editScore=null;}render();}return;
     }
     if(action==='clear-photos'){await change((b,s)=>{b.images=[];b.note='';s.photos={};},{undoLabel:'Draft photos removed.'});return;}
   }catch(e){showError(e.message);}
@@ -232,15 +250,26 @@ document.addEventListener('submit',async event=>{
     if(round)ui.roundPlayer='';else ui.newPlayer='';saveUI();render();focus(round?'round-player':'new-player');
   }
 });
+let numericRenderTimer;
 document.addEventListener('input',event=>{
   const el=event.target,key=el.dataset.field;if(!key)return;
   if(['new-player','round-player'].includes(key)){ui[key==='new-player'?'newPlayer':'roundPlayer']=el.value;saveUI();return;}
   if(key==='query'){ui.query=el.value;render();return;}
   if(['holes','par','course-name','layout-name','player-name'].includes(key)){ui.draftFields ||= {};ui.draftFields[el.dataset.focus]=el.value;saveUI();}
+  if(key==='holes'||key==='par'){
+    const value=+el.value,max=key==='holes'?36:9;
+    clearTimeout(numericRenderTimer);
+    if(Number.isInteger(value)&&value>=1&&value<=max){
+      const course=el.dataset.course,isDraft=el.dataset.draft==='true',hole=+el.dataset.hole;
+      change(b=>editCourseNumber(targetCourse(b,course,isDraft),key,value,hole),{render:false});
+      numericRenderTimer=setTimeout(()=>queue.then(()=>render()),250);
+    }
+    return;
+  }
   if(['course-name','layout-name','player-name'].includes(key)){
-    if(key!=='player-name'&&key==='course-name'&&el.dataset.course!=='draft'&&!el.value.trim())return;
+    if(key!=='player-name'&&key==='course-name'&&el.dataset.draft!=='true'&&!el.value.trim())return;
     const value=el.value;
-    change(b=>{if(key==='player-name')b.players.find(p=>p.id===el.dataset.player).name=value;else targetCourse(b,el.dataset.course)[key==='course-name'?'name':'layout']=value;},{render:false});
+    change(b=>{if(key==='player-name')b.players.find(p=>p.id===el.dataset.player).name=value;else targetCourse(b,el.dataset.course,el.dataset.draft==='true')[key==='course-name'?'name':'layout']=value;},{render:false});
   }
 });
 document.addEventListener('change',async event=>{
@@ -257,15 +286,16 @@ document.addEventListener('change',async event=>{
   if(!key)return;
   if(key==='history-course'||key==='history-player'){ui[key==='history-course'?'historyCourse':'historyPlayer']=el.value;render();return;}
   if(['course-name','layout-name','player-name'].includes(key)){
-    await queue;if(key==='course-name'&&el.dataset.course!=='draft'&&!el.value.trim()){showError('A saved course needs a name. The previous name was kept.');}else {delete ui.draftFields?.[el.dataset.focus];saveUI();}return;
+    await queue;if(key==='course-name'&&el.dataset.draft!=='true'&&!el.value.trim()){showError('A saved course needs a name. The previous name was kept.');}else {delete ui.draftFields?.[el.dataset.focus];saveUI();}return;
   }
-  if(key==='layout'){await change(b=>{const c=targetCourse(b,el.dataset.course);Object.assign(c,M.selectLayout(c,el.value));});return;}
+  if(key==='layout'){await change(b=>{const c=targetCourse(b,el.dataset.course,el.dataset.draft==='true');Object.assign(c,M.selectLayout(c,el.value));});return;}
   if(key==='roster-replace'){await change(b=>M.replacePlayer(b.active,+el.dataset.index,el.value));return;}
   if(key==='holes'||key==='par'){
+    clearTimeout(numericRenderTimer);
     const value=+el.value,max=key==='holes'?36:9;
     if(!Number.isInteger(value)||value<1||value>max){showError(`Use a whole number from 1 to ${max}.`);render();return;}
     delete ui.draftFields?.[el.dataset.focus];saveUI();
-    await change(b=>{const c=targetCourse(b,el.dataset.course);if(key==='holes')c.pars=Array.from({length:value},(_,i)=>c.pars[i]??3);else c.pars[+el.dataset.hole]=value;});
+    await change(b=>editCourseNumber(targetCourse(b,el.dataset.course,el.dataset.draft==='true'),key,value,+el.dataset.hole));
   }
 });
 window.addEventListener('hashchange',()=>{
