@@ -10,6 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +32,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -38,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Popup
 import kotlinx.coroutines.delay
 import kotlin.math.*
@@ -117,6 +123,7 @@ val Barlow = FontFamily(Font(R.font.barlow_regular, FontWeight.Normal), Font(R.f
     Font(R.font.barlow_semibold, FontWeight.SemiBold), Font(R.font.barlow_bold, FontWeight.Bold))
 val Condensed = FontFamily(Font(R.font.barlow_condensed_medium, FontWeight.Medium),
     Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold), Font(R.font.barlow_condensed_bold, FontWeight.Bold))
+private val HoleFigures = FontFamily(Font(R.font.barlow_condensed_extralight, FontWeight.ExtraLight))
 /** Every figure: condensed, tabular, so scores don't jump sideways as they change. */
 val Figures = TextStyle(fontFamily = Condensed, fontFeatureSettings = "tnum")
 
@@ -514,26 +521,44 @@ fun initials(name: String): String {
 }
 
 /**
- * Every hole as a ruler tick: played holes dark, the rest faint. The current hole is the disc,
- * caught mid-flight above its tick. Tap a tick to jump when allowed.
+ * Thin hole numbers keep the ruler's rhythm. Longer pars stretch vertically, retaining the
+ * same digit width. Long courses scroll rather than compressing two-digit holes into each other.
  */
 @Composable fun HoleStrip(round: Round, modifier: Modifier = Modifier, go: ((Int) -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().height(if (go != null) 32.dp else 20.dp)) {
-        round.course.pars.indices.forEach { i ->
-            val current = i == round.hole
-            val reachable = go != null && !current && round.canGoTo(i)
-            val alpha = if (i in round.recorded) .62f else .26f
-            Box(Modifier.weight(1f).fillMaxHeight()
-                .then(if (reachable) Modifier.clickable(onClickLabel = "Go to hole ${i + 1}") { go?.invoke(i) } else Modifier)
-                .semantics { contentDescription = "Hole ${i + 1}" + when { current -> ", current"; i in round.recorded -> ", recorded"; else -> "" } }
-                .drawBehind {
-                    val bottom = size.height - 6.dp.toPx()
-                    if (current) {
-                        val r = minOf(size.width * .62f, 9.dp.toPx())
-                        drawLine(Ink, Offset(size.width / 2, bottom), Offset(size.width / 2, bottom - 4.dp.toPx()), 2.dp.toPx())
-                        drawDisc(Offset(size.width / 2, bottom - 11.dp.toPx()), r)
-                    } else drawLine(Ink.copy(alpha = alpha), Offset(size.width / 2, bottom), Offset(size.width / 2, bottom - 7.dp.toPx()), 1.5.dp.toPx())
-                })
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val cellWidth = (maxWidth / round.course.pars.size).coerceAtLeast(20.dp)
+        val viewport = maxWidth
+        LaunchedEffect(round.hole, cellWidth, viewport) {
+            val left = with(density) { (cellWidth * round.hole).roundToPx() }
+            val right = with(density) { (cellWidth * (round.hole + 1) - viewport).roundToPx() }
+            if (left < scroll.value) scroll.animateScrollTo(left)
+            else if (right > scroll.value) scroll.animateScrollTo(right)
+        }
+        Row(Modifier.horizontalScroll(scroll).height(48.dp)) {
+            round.course.pars.forEachIndexed { i, par ->
+                val current = i == round.hole
+                val reachable = go != null && !current && round.canGoTo(i)
+                Box(Modifier.width(cellWidth).fillMaxHeight()
+                    .then(if (reachable) Modifier.clickable(role = Role.Button, onClickLabel = "Go to hole ${i + 1}") { go?.invoke(i) } else Modifier)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "Hole ${i + 1}, par $par" + when { current -> ", current"; i in round.recorded -> ", recorded"; else -> "" }
+                        selected = current
+                    }
+                    .drawBehind {
+                        if (current) {
+                            drawDisc(Offset(size.width / 2, 7.dp.toPx()), 8.dp.toPx())
+                        }
+                    }, contentAlignment = Alignment.BottomCenter) {
+                    Text("${i + 1}", Modifier.padding(bottom = 2.dp).graphicsLayer {
+                        scaleY = 1f + (par.coerceIn(3, 5) - 3) * .4f
+                        transformOrigin = TransformOrigin(.5f, 1f)
+                    }, fontFamily = HoleFigures, fontWeight = FontWeight.ExtraLight,
+                        fontSize = 18.sp, lineHeight = 18.sp, maxLines = 1, softWrap = false,
+                        color = if (current || i in round.recorded) Ink else Quiet)
+                }
+            }
         }
     }
 }

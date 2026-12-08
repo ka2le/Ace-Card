@@ -50,7 +50,9 @@ data class Round(val id: String = newId(), val course: Course, val players: List
     /** Set while players are being added mid-round: the hole it was opened on. Moving to another hole closes it. */
     val joinHole: Int? = null,
     /** Players added since [joinHole] opened. */
-    val joining: List<String> = emptyList()) {
+    val joining: List<String> = emptyList(),
+    /** Live scoring assumes par on the displayed hole; imported cards count only supplied scores. */
+    val assumeCurrentPar: Boolean = true) {
     val rosterOpen get() = recorded.isEmpty() && scores.values.all { row -> row.all { it == null } }
     /** Adding players mid-round, on this hole. */
     val adding get() = joinHole != null && joinHole == hole && finished == null
@@ -60,6 +62,10 @@ data class Round(val id: String = newId(), val course: Course, val players: List
     fun startingToAdd(): Round { require(finished == null) { "This round is finished" }; return copy(joinHole = hole, joining = emptyList()) }
     fun doneAdding(): Round = copy(joinHole = null, joining = emptyList())
     fun score(player: String, at: Int = hole): Int = scores[player]?.getOrNull(at) ?: course.pars[at]
+    /** Entered results in course order; skipped holes and assumed current par are excluded. */
+    fun scoredHoles(player: String): List<Int> = course.pars.indices.filter {
+        it in recorded || scores[player]?.getOrNull(it) != null
+    }
     fun withScore(player: String, delta: Int): Round {
         return withScoreAt(player, hole, delta)
     }
@@ -98,7 +104,7 @@ data class Round(val id: String = newId(), val course: Course, val players: List
         return copy(scores = updated, recorded = played,
             finished = finished ?: if (played.size == course.pars.size) System.currentTimeMillis() else null)
     }
-    fun counts(player: String, at: Int) = at in recorded || at == hole || scores[player]?.getOrNull(at) != null
+    fun counts(player: String, at: Int) = at in recorded || (assumeCurrentPar && at == hole) || scores[player]?.getOrNull(at) != null
     fun total(player: String): Int = course.pars.indices.filter { counts(player, it) }.sumOf { score(player, it) }
     fun relative(player: String): Int = course.pars.indices.filter { counts(player, it) }.sumOf { score(player, it) - course.pars[it] }
     fun revisedCourse(revision: Course): Round {
@@ -249,6 +255,7 @@ object Codec {
     fun round(r: Round) = JSONObject().put("id", r.id).put("course", course(r.course)).put("players", JSONArray(r.players))
         .put("hole", r.hole).put("scores", JSONObject().apply { r.scores.forEach { (p, s) -> put(p, JSONArray(s.map { it ?: JSONObject.NULL })) } })
         .put("recorded", JSONArray(r.recorded.sorted())).put("started", r.started)
+        .put("assumeCurrentPar", r.assumeCurrentPar)
         .put("parChanges", JSONObject().apply { r.parChanges.forEach { (hole, par) -> put(hole.toString(), par) } })
         .apply { r.joinHole?.let { put("joinHole", it); put("joining", JSONArray(r.joining)) } }
         .apply { r.finished?.let { put("finished", it) } }
@@ -259,7 +266,7 @@ object Codec {
             j.getJSONArray("recorded").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }, j.getLong("started"),
             if (j.has("finished")) j.getLong("finished") else null,
             j.optJSONObject("parChanges")?.let { changes -> changes.keys().asSequence().associate { it.toInt() to changes.getInt(it) } } ?: emptyMap(),
-            if (j.has("joinHole")) j.getInt("joinHole") else null, strings(j.optJSONArray("joining")))
+            if (j.has("joinHole")) j.getInt("joinHole") else null, strings(j.optJSONArray("joining")), j.optBoolean("assumeCurrentPar", true))
     }
     fun encode(b: Book) = JSONObject().put("version", 1).put("courses", JSONArray(b.courses.map(::course)))
         .put("players", JSONArray(b.players.map { JSONObject().put("id", it.id).put("name", it.name).apply { if (it.removed) put("removed", true) } }))

@@ -58,6 +58,19 @@ class RoundTest {
         assertThrows(IllegalArgumentException::class.java) { round().goTo(3) }
         assertEquals("birdie",scoreName(2,3)); assertEquals("ace",scoreName(1,3)); assertEquals("double bogey",scoreName(5,3))
     }
+    @Test fun scoreHistoryUsesOnlyThatPlayersEnteredHolesInCourseOrder() {
+        val empty = round().goTo(2)
+        assertTrue(empty.scoredHoles("a").isEmpty())
+        val partial = round().withScore("a", -1).goTo(2)
+        assertEquals(listOf(0), partial.scoredHoles("a"))
+        assertTrue(partial.scoredHoles("b").isEmpty())
+        assertEquals(listOf(0, 2), partial.withScore("a", 1).scoredHoles("a"))
+        val played = round().next().next()
+        assertEquals(listOf(0, 1), played.scoredHoles("a"))
+        assertEquals(listOf(0, 1), played.scoredHoles("b"))
+        assertEquals(played.scoredHoles("a"), played.goTo(0).scoredHoles("a"))
+        assertEquals(listOf(0, 1, 2), played.commit().scoredHoles("b"))
+    }
     @Test fun scorecardChangesOnlyTheChosenPlayerAndHole() {
         val changed = round().withScoreAt("a",2,1)
         assertEquals(0,changed.hole); assertEquals(4,changed.score("a",2)); assertNull(changed.scores["a"]!![1])

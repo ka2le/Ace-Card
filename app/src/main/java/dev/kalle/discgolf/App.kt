@@ -161,6 +161,12 @@ import kotlinx.coroutines.launch
                     { historyId = it }, { playerId = null }, setMe = { mine -> store.change { b -> b.copy(me = if (mine) p.id else b.me.takeIf { it != p.id }) } },
                     delete = { deletePlayer(p) })
             }
+            screen == "udisc-import" -> UDiscImportScreen(store, { screen = "overview" }) { plan ->
+                screen = "overview"
+                undoable("${plan.rounds.size} UDisc rounds imported") {
+                    store.change { current -> require(current == plan.after) { "The scorebook changed after import. Undo is no longer available." }; plan.before }
+                }
+            }
             screen == "edit" && book.draft != null -> CourseEditor(book.draft, store, cloud, activity.location, activity.locating,
                 activity.locationError, { locate { point -> store.book.draft?.takeIf { it.id == book.draft.id }?.let { store.draft(it.copy(point = point)) } } }, activity::recoverLocation,
                 { store.saveCourse(); if (store.error == null) back() }, ::back,
@@ -185,6 +191,7 @@ import kotlinx.coroutines.launch
                 // ReadWings-style title with tools on the right; CloudBreak-style pill navigation at the bottom, under the thumb.
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     PageTitle(tab, Modifier.weight(1f))
+                    if (tab == "History") QuietAction("Import UDisc CSV", enabled = store.error == null) { screen = "udisc-import" }
                     if (tab == "Courses" && book.courses.isNotEmpty()) {
                         if (activity.locating) Text("Locating…", Modifier.padding(end = 10.dp), fontSize = 15.sp, color = Quiet)
                         else Tool(Mark.Pin, "Find nearby courses", Modifier.padding(end = 8.dp)) { locate() }

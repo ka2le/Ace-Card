@@ -225,7 +225,7 @@ private const val CourseInstructions = """Read the attached disc golf course sco
         item {
             // Pars as a scorecard grid: up to nine holes a row, + above and − below each par,
             // so an 18-hole layout fits on one screen in two rows.
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
                 val perRow = 9
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     draft.pars.indices.chunked(perRow).forEach { row ->
