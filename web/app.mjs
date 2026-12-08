@@ -479,5 +479,14 @@ try{
   if(snapshot){M.validateBook(snapshot.book);snapshot.photos ||= {};book=snapshot.book;}
   else{const response=await fetch('./catalog.json');if(!response.ok)throw Error('Bundled courses could not load. Reconnect and reload.');book=M.newBook(await response.json());snapshot={book,photos:{},revision:1};await store.write(snapshot,0);}
   const hash=location.hash.slice(1);if(['courses','players','history','round','card','live-card','scorebook','edit-course','profile','udisc'].includes(hash))ui.view=hash;
+  // A reload can land between the completed draft transaction and its navigation.
+  // Recover the saved course rather than leaving a now-empty draft editor open.
+  if(ui.editorDraft&&!book.draft){
+    ui.editorDraft=false;
+    if(ui.view==='edit-course'&&!book.courses.some(c=>c.id===ui.editorId)){
+      ui.view='courses';history.replaceState(null,'','#courses');
+    }
+    saveUI();
+  }
   render();offlineSetup();
 }catch(e){main.innerHTML=`<div class="empty"><h1>Scorebook unavailable</h1><p>${esc(e.message)}</p><p>Allow browser storage for this site and reload. Existing saved data has not been replaced.</p>${button('Retry opening scorebook','reload')}</div>`;}

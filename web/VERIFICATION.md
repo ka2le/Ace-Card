@@ -43,3 +43,8 @@ Headless Playwright's synthetic Escape key closed the open menu but did not exit
 ## Publication
 
 Existing destination: https://ka2le.github.io/Ace-Card/ . The deployed revision and live smoke check are recorded in the local reference README after publication.
+
+## 8 December 2026 reload recovery
+
+An immediate reload between committing Done and its navigation could reopen an empty course-draft route. Startup now reconnects that route to the saved course, or returns to Courses if no target exists. Fifteen model contracts pass. Fresh isolated Chromium verifies immediate Done→reload, retained par edits and a deterministic durable stale-route reproduction at360×640, with no page errors. Existing incomplete drafts keep their original path.
+
