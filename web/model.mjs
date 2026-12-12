@@ -1,3 +1,5 @@
+import {t,displayLayout} from './language.mjs';
+
 export const clone = value => structuredClone(value);
 export const id = () => crypto.randomUUID();
 export const sum = values => values.reduce((a, b) => a + b, 0);
@@ -23,12 +25,30 @@ export const historyMatching=(b,courses=[],players=[])=>b.rounds.slice().reverse
 export function historyChoices(b,type){
   if(type==='players'){
     const played=new Set(b.rounds.flatMap(r=>r.players));
-    return b.players.filter(p=>played.has(p.id)).map(p=>({id:p.id,name:p.name||'Unnamed player',detail:p.removed?'Removed player':''})).sort((a,c)=>a.name.toLowerCase().localeCompare(c.name.toLowerCase()));
+    return b.players.filter(p=>played.has(p.id)).map(p=>({id:p.id,name:p.name||t('Unnamed player'),detail:p.removed?t('Removed player'):''})).sort((a,c)=>a.name.toLowerCase().localeCompare(c.name.toLowerCase()));
   }
   return [...new Set(b.rounds.map(r=>r.course.id))].map(id=>{
     const snapshots=b.rounds.filter(r=>r.course.id===id).map(r=>r.course),current=b.courses.find(c=>c.id===id)||snapshots.at(-1);
-    return {id,name:current.name,detail:[...new Set(snapshots.map(c=>c.layout))].join(' · '),searchable:`${current.name} ${snapshots.map(c=>`${c.name} ${c.layout}`).join(' ')}`};
+    return {id,name:current.name,detail:[...new Set(snapshots.map(c=>displayLayout(c)))].join(' · '),searchable:`${current.name} ${snapshots.map(c=>`${c.name} ${c.layout} ${displayLayout(c)}`).join(' ')}`};
   }).sort((a,c)=>a.name.toLowerCase().localeCompare(c.name.toLowerCase()));
+}
+// The history strip shows entered results only. Assumed par still counts toward totals.
+export function scoredHoles(r,p) {
+  return r.course.pars.map((_,h)=>h).filter(h=>r.recorded.includes(h)||r.scores[p]?.[h]!=null);
+}
+
+// A failed write is retryable only against its original player, round, hole, score and par.
+export function scoreTarget(b,edit) {
+  const {rid,p,h,saved,original,par}=edit;
+  const r=saved?b.rounds.find(x=>x.id===rid):b.active;
+  return r?.id===rid && r.players.includes(p) && r.course.pars[h]===par &&
+    (r.scores[p]?.[h]??null)===original ? r : null;
+}
+export function applyScore(b,edit) {
+  const r=scoreTarget(b,edit);
+  if(!r)throw Error(t('This score changed. Review it before editing again.', 'Resultatet har ändrats. Granska det innan du ändrar igen.'));
+  setScore(r,edit.p,edit.h,edit.intended);
+  if(edit.saved&&!r.finished&&r.recorded.length===r.course.pars.length)r.finished=Date.now();
 }
 export function setScore(r,p,h,value) {
   if (!r.players.includes(p) || h < 0 || h >= r.course.pars.length || !Number.isInteger(value) || value < 1 || value > 30) throw Error('Use a score from 1 to 30.');
@@ -71,25 +91,27 @@ export function startRound(b,c) {
 export function addPlayer(r,p) {
   if(r.players.includes(p)) return;
   r.players.push(p);
+  if(r.joinHole!=null)(r.joining ||= []).push(p);
   r.scores[p]=r.course.pars.map((par,h)=>r.recorded.includes(h)?par:null);
 }
 export function replacePlayer(r,index,p) {
   const old=r.players[index], at=r.players.indexOf(p);
   if(at>=0) [r.players[index],r.players[at]]=[r.players[at],r.players[index]];
-  else {r.players[index]=p; r.scores[p]=r.scores[old] || Array(r.course.pars.length).fill(null); delete r.scores[old];}
+  else {if(r.joinHole!=null)r.joining=[...(r.joining||[]).filter(id=>id!==old),p];r.players[index]=p; r.scores[p]=r.scores[old] || Array(r.course.pars.length).fill(null); delete r.scores[old];}
 }
 export function removePlayer(r,p) {
   r.players=r.players.filter(x=>x!==p); delete r.scores[p];
+  if(r.joining)r.joining=r.joining.filter(id=>id!==p);
   if(!r.players.length) r.recorded=[];
 }
 // Match Android Round.revisedCourse: retain each entered result relative to par.
 export function reviseCourse(r,c){
   const removed=r.course.pars.findIndex((_,h)=>h>=c.pars.length&&(r.recorded.includes(h)||Object.values(r.scores).some(row=>row[h]!=null)));
-  if(removed>=0)throw Error(`Hole ${removed+1} has recorded scores. Keep that hole or finish this round before shortening the course.`);
+  if(removed>=0)throw Error(t(`Hole ${removed+1} has recorded scores. Keep that hole or finish this round before shortening the course.`,`Det finns resultat på hål ${removed+1}. Behåll hålet eller avsluta rundan innan du kortar banan.`));
   const scores=Object.fromEntries(Object.entries(r.scores).map(([p,row])=>[p,c.pars.map((par,h)=>{
     if(row[h]==null)return null;
     const value=row[h]+par-r.course.pars[h];
-    if(value<1||value>30)throw Error(`Hole ${h+1} would have ${value} throws. Change its par or correct its score first.`);
+    if(value<1||value>30)throw Error(t(`Hole ${h+1} would have ${value} throws. Change its par or correct its score first.`,`Hål ${h+1} skulle få ${value} kast. Ändra par eller rätta resultatet först.`));
     return value;
   })]));
   const changes={};c.pars.forEach((par,h)=>{const original=r.parChanges[h]??r.course.pars[h];if(original!=null&&original!==par)changes[h]=original;});

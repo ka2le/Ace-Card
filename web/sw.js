@@ -1,7 +1,7 @@
 // Cache only this repository path. Never intercept another Pages app.
 const ROOT=new URL('./',self.location.href);
-const CACHE=`acecard-web-shell-v2-${ROOT.pathname}`;
-const FILES=['./','./index.html','./style.css','./app.mjs','./model.mjs','./storage.mjs','./udisc.mjs','./catalog.json','./manifest.webmanifest','./assets/ace-card.svg','./assets/barlow_regular.ttf','./assets/barlow_medium.ttf','./assets/barlow_semibold.ttf','./assets/barlow_bold.ttf','./assets/barlow_condensed_bold.ttf'];
+const CACHE=`acecard-web-shell-v3-${ROOT.pathname}`;
+const FILES=['./','./index.html','./style.css','./app.mjs','./language.mjs','./location.mjs','./model.mjs','./storage.mjs','./udisc.mjs','./catalog.json','./manifest.webmanifest','./assets/ace-card.svg','./assets/barlow_regular.ttf','./assets/barlow_medium.ttf','./assets/barlow_semibold.ttf','./assets/barlow_bold.ttf','./assets/barlow_condensed_bold.ttf','./assets/barlow_condensed_extralight.ttf'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(f=>new URL(f,ROOT).href)))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('acecard-web-shell-')&&k.endsWith(`-${ROOT.pathname}`)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

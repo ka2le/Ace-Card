@@ -31,3 +31,109 @@
 .screen-switch{width:44px;height:26px;border-radius:20px;background:#d7d9d3;position:relative;margin-left:12px}.screen-switch:after{content:'';position:absolute;left:4px;top:4px;width:18px;height:18px;background:white;border-radius:50%}[data-action=keep-awake][aria-checked=true] .screen-switch{background:var(--ink)}[data-action=keep-awake][aria-checked=true] .screen-switch:after{left:22px}
 .star{display:grid;place-items:center}.star svg{width:24px;height:24px;stroke-width:1.7}.scorecard-pill{display:inline-flex;align-items:center;gap:8px}.scorecard-pill svg{width:20px;height:20px}.course-bottom .primary{min-height:64px;min-width:144px;font-size:20px;border-radius:16px;padding:14px 14px 14px 22px;gap:30px}.primary .disc{position:relative}.primary .disc:before,.primary .disc:after{content:'';position:absolute;right:calc(100% + 3px);height:1.6px;background:#ffffff59;transform:rotate(0)}.primary .disc:before{width:20px;top:2px}.primary .disc:after{width:14px;top:8px}
 .round-bottom .primary .disc{margin-left:12px}
+/* Native language row, kept below transfer. */
+.language summary,.language [role=radiogroup],.language label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.language summary{min-height:52px;padding:0 12px}
+.language summary::-webkit-details-marker{display:none}
+.language summary span{color:var(--quiet);margin-left:auto;font-size:15px}
+.language summary::after{content:'';width:8px;height:8px;border:solid var(--quiet);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 6px 5px}
+.language[open] summary span{visibility:hidden}
+.language[open] summary::after{transform:rotate(225deg);margin-bottom:-5px}
+.language [role=radiogroup]{padding:0 12px;gap:0 20px;flex-wrap:wrap}
+.language label{min-height:48px}
+.language input{min-height:0;width:20px;height:20px;accent-color:var(--ink);margin:0}
+.transfer summary{padding:10px 0;min-height:44px}
+.transfer details{margin:0}
+.transfer{padding-bottom:10px}
+.review,.language,#notice,#score-retry{overflow-wrap:anywhere}
+#notice{flex-wrap:wrap;gap:4px 8px}
+#score-retry{margin:8px auto;padding:10px 16px;max-width:1024px;background:#f5cdc8;border-radius:12px;position:sticky;top:0;z-index:30}
+#score-retry button{margin-inline-start:8px}
+#score-retry summary{padding:6px 0}
+@media(max-width:390px){.page-head:has([data-action=udisc]) .link{max-width:40%;line-height:1.15}}
+/* Optional course position. The map is loaded only while its picker is open. */
+.course-location{margin:8px 0 0;background:var(--panel);border-radius:20px;padding:14px 12px 6px;grid-column:1/-1}
+.course-location strong{display:flex;align-items:center;gap:10px;padding-left:4px;font-size:17px}
+.course-location svg{width:20px;height:20px}
+.course-location .row{gap:0}
+.course-location .danger{padding:8px}
+.map-picker{color:inherit;background:var(--paper);border:0;border-radius:20px;padding:12px;width:min(960px,calc(100vw - 24px));height:calc(100dvh - 24px);max-width:100%;max-height:100%}
+.map-picker[open]{display:flex;flex-direction:column}
+.map-picker::backdrop{background:#14171388}
+.map-picker output{padding:8px;text-align:center}
+.map{position:relative;overflow:hidden;background:#dce8df;touch-action:none;user-select:none;flex:1;min-height:160px;cursor:grab}
+.map:active{cursor:grabbing}
+.map .tiles,.map img{position:absolute;inset:0;pointer-events:none}
+.map img{width:256px;height:256px}
+.map .pin{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:48px;text-shadow:0 1px 3px white;pointer-events:none}
+.map .zoom{position:absolute;right:10px;top:10px;display:grid;gap:8px}
+.map .zoom button{font-size:24px;width:48px;height:48px;padding:0}
+.map small,.map-hint{position:absolute;background:#fffffff2;color:var(--ink);padding:6px}
+.map small{bottom:0;right:0;font-size:12px}
+.map-hint{bottom:32px;left:12px;right:12px;border-radius:12px;text-align:center;font-size:14px;pointer-events:none}
+/* Native HoleStrip and player histories. */
+@font-face{font-family:HoleFigures;src:url('./assets/barlow_condensed_extralight.ttf');font-weight:200}
+.hole-ruler{height:48px;min-width:0;overflow:auto hidden;scrollbar-width:thin;padding:0 6px 0 0;margin-left:-6px;}
+.hole-ruler button{flex:1 0 20px;height:100%;min-height:0;color:var(--quiet)}
+.hole-ruler .current,.hole-ruler .played{color:var(--ink);box-shadow:none}
+.hole-ruler .disc{margin:0;position:absolute;top:4px;width:16px}
+.hole-ruler .current:after{display:none}
+.hole-digit{font:200 18px/18px HoleFigures;font-variant-numeric:tabular-nums;transform-origin:bottom;transform:scaleY(var(--stretch));margin-bottom:2px}
+.live-round .round-head{row-gap:4px}
+.round-head .menu-items{min-width:min(288px,calc(100vw - 24px))}
+.score-player .who{min-width:0;flex-wrap:nowrap}
+.score-player .who>strong,.who>.player-choice{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.who .running{margin-left:auto}
+.score-history{display:flex;align-items:center;overflow:auto hidden;min-width:24px;flex:1 1 36%;scrollbar-width:none}
+.score-history button{flex:0 0 min(12px,100% / var(--results));min-width:8px;height:32px;min-height:0;border:0;background:transparent;padding:0;display:grid;place-items:center}
+.score-history button:focus-visible,.hole-ruler button:focus-visible{outline-offset:-2px}
+.score-history i{display:block;width:7px;height:7px;max-width:90%;border-radius:50%;border:1px solid #14171330;background:#e8e7e2}
+.score-history .ace{background:#c2daf4}.score-history .eagle{background:#a9ddcb}.score-history .birdie{background:#cde8c2}
+.score-history .bogey{background:#f5cdc8}.score-history .double{background:#ddcfef}.score-history .triple{background:#e2cfba}
+.four-players .score-player{padding:7px 14px}
+.four-players .who{margin-bottom:4px!important}
+.four-players .stepper button{height:clamp(54px,calc(25dvh - 130px),76px)}
+.large-group .score-player{display:grid;grid-template-columns:minmax(0,1fr) min(51%,216px);gap:10px;align-items:center;padding:7px 10px 7px 14px}
+.large-group .score-player .who{flex-wrap:wrap;gap:2px 6px;margin:0!important}
+.large-group .score-player .who strong{font-size:20px}
+.large-group .who .running{flex-basis:100%;font-size:20px}
+.large-group .player-choice>summary{font-size:20px;min-height:32px}
+.large-group .stepper{grid-template-columns:1fr minmax(46px,1fr) 1fr;gap:4px}
+.large-group .stepper button{padding:0;height:54px}
+.large-group .stepper .scoremark{font-size:28px;width:42px;height:42px;min-width:0}
+@media(min-width:700px){.small-group .scoring-list:has(>:only-child){grid-template-columns:1fr}.round-view main{max-width:1080px}}
+@media(max-width:360px){.round-heading .scorecard-pill{padding-inline:9px}.live-round .round-head{column-gap:8px;padding-left:12px}.round-par{padding-right:2px}.hole-ruler{margin-left:0}}
+@media(max-height:700px){.four-players .score-player{padding:4px 10px}.four-players .scoring-list{gap:6px}}
+
+body.round-view main{position:relative;overflow-x:clip;max-width:1080px}
+.hole-preview{position:absolute;inset:0;pointer-events:none}
+.round-players,.hole-identity,.round-heading,.round-bottom{touch-action:pan-y pinch-zoom}
+.live-round .score-player .stepper{width:100%;max-width:none}
+.live-round .score-player .running{margin-left:auto}
+.stacked-group .score-player .running{font-size:26px}
+.round-layout,.round-course,.page-head h1{overflow-wrap:anywhere}
+.scorebook>.fullscreen-action{padding:10px 12px}
+.scorebook>.transfer{padding-inline:12px}
+.scorebook>.transfer .link{padding-inline:0}
+.scorebook details summary{list-style:none}
+.scorebook details summary::-webkit-details-marker{display:none}
+.scorebook .transfer details>summary{display:flex;align-items:center;justify-content:space-between}
+.scorebook .transfer details>summary:after{content:'';width:8px;height:8px;border:solid var(--quiet);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 6px 5px}
+.scorebook .transfer details[open]>summary:after{transform:rotate(225deg);margin-bottom:-5px}
+@media(min-height:780px) and (min-width:380px){.small-group .score-player .running{font-size:32px}}
+@media(max-height:675px){
+  .four-players .round-bottom{padding:4px 14px}
+  .four-players .round-bottom .primary,.four-players .round-bottom>.tool{min-height:50px;height:50px}
+  .four-players .round-players{padding-block:6px}
+  .four-players .round-par{margin-top:0}
+  .four-players .score-player{padding-block:3px}
+}
+@media(max-width:365px){.scorebook>.transfer{padding-inline:0}.language summary,.language [role=radiogroup]{padding-inline:0}}
+@media(min-width:700px){.scorebook{max-width:680px;margin-inline:auto}.round-view .round-head{border-radius:0 0 28px 28px}.live-round .round-par{margin-left:auto;max-width:300px}}
+
+.course-photos{background:var(--panel);padding:4px 16px;border-radius:20px}
+.course-photos summary{padding:10px 0;min-height:44px;font-size:17px;font-weight:600}
+.course-photos p{margin:4px 0 10px}
+.course-photos img{display:block;width:60px;height:60px;object-fit:cover;border-radius:14px}
+.course-photos .row{margin-bottom:8px}
+.course-photos textarea{font:inherit;width:100%;margin-bottom:12px;padding:10px;border:1px solid var(--line);border-radius:14px;resize:vertical}

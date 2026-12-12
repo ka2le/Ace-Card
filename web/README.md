@@ -35,9 +35,15 @@ History uses Android's anchored, searchable course/layout and player multi-selec
 
 After the first successful online load, a service worker caches only the app shell at its own project path. It neither intercepts other Pages projects nor deletes their caches. Updates use network-first retrieval, with cached files as an offline fallback. Browser offline/storage support varies.
 
-## Intentionally omitted
+## Language, scoring and location
 
-Location suggestions, map UI and photo / ChatGPT AI are outside this web pass. No server, worker backend, proxy or embedded secret is used. Core manual course entry and scoring work without these capabilities. There is no automatic cloud sync or background Android integration.
+Use Settings → App language for English or Svenska. Interface language persists in this browser separately from the scorebook. Catalog layout translations apply only to known bundled defaults. Original names remain the basis for transfers and UDisc matching.
+
+The numbered hole ruler shows relative par heights. Player history dots open scored holes and show the result on hover, focus or long press. A short swipe previews a neighbouring hole without saving a score. A committed forward swipe records the group. If saving a score fails, the affected score can be retried while the original player, round, hole, par and cell still match. Pending retries last only for this open page. Stale writes from other tabs still require reloading.
+
+Find nearby courses requests browser location on demand. A fix with accuracy of 1 km or better promotes courses within 1 km for this session. Use current location or Pick on map in the course editor to save coordinates with a course. Opening the picker requests the visible tiles from OpenStreetMap, revealing the viewed area to that provider. Map tiles require connectivity and are outside the offline shell. A course can be scored without granting permission or opening the map.
+
+Course draft photos are a single shared set for Android transfer. Add JPEG, PNG or WebP images and a note in the course editor. The browser converts added photos to JPEG, up to 2048 pixels on the longest side. Existing archive photos are retained. The website has no AI extraction, account connection, background integration or automatic sync.
 
 The bundled catalog comes from `app/src/main/java/dev/kalle/discgolf/CourseCatalog.kt`; course attribution is retained in Course layout. Fonts are bundled under `assets/barlow-OFL.txt`.
 

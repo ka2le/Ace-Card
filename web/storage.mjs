@@ -22,7 +22,7 @@ export async function openStore() {
         store.put(value,'current');
       };
       tx.oncomplete=()=>resolve();
-      tx.onabort=tx.onerror=()=>reject(Error(conflict?'This scorebook changed in another tab. Reload to use its latest scores.':'Could not save this scorebook. Free browser storage and retry; your previous scores were kept.'));
+      tx.onabort=tx.onerror=()=>reject(Object.assign(Error(conflict?'This scorebook changed in another tab. Reload to use its latest scores.':'Could not save this scorebook. Free browser storage and retry; your previous scores were kept.'),{name:conflict?'ConflictError':'StorageError'}));
     })
   };
 }

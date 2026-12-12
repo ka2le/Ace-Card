@@ -1,6 +1,7 @@
+import {t} from './language.mjs';
 import {clone,id,layouts,selectLayout,newCourse,sum} from './model.mjs';
 const norm=s=>s.trim().replace(/\s+/g,' ').toLowerCase();
-const check=(v,m)=>{if(!v) throw Error(m);};
+const check=(v,m)=>{if(!v) throw Error(t(m));};
 // RFC 1321 MD5 for Java UUID.nameUUIDFromBytes compatibility. No secrets involved.
 export function sourceId(value) {
   const bytes=new TextEncoder().encode(value), length=Math.ceil((bytes.length+9)/64)*64;
@@ -31,7 +32,7 @@ export function sourceId(value) {
 }
 export function timestamp(raw) {
   const m=/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2})(?::?(\d{2}))(?::?(\d{2}))?(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})?$/.exec(raw);
-  check(m,`Unrecognized date '${raw}'. Use YYYY-MM-DD HHmm or ISO date/time.`);
+  check(m,t(`Unrecognized date '${raw}'. Use YYYY-MM-DD HHmm or ISO date/time.`,`Okänt datum '${raw}'. Använd ÅÅÅÅ-MM-DD HHmm eller ISO-datum och tid.`));
   const [y,mo,d,h,mi,s]=[+m[1],+m[2],+m[3],+(m[4]||0),+(m[5]||0),+(m[6]||0)];
   const utc=new Date(Date.UTC(y,mo-1,d,h,mi,s));
   check(utc.getUTCFullYear()===y&&utc.getUTCMonth()===mo-1&&utc.getUTCDate()===d&&h<24&&mi<60&&s<60,'Invalid date or time.');
@@ -52,17 +53,17 @@ export function timestamp(raw) {
 export function csv(text) {
   const first=text.split(/\r?\n/,1)[0], delimiter=(first.match(/;/g)||[]).length>(first.match(/,/g)||[]).length?';':',';
   const rows=[]; let cells=[],field='',quoted=false,closed=false,line=1,start=1;
-  function cell(){check(cells.length<128,`Line ${start} has too many columns.`);cells.push(field);field='';closed=false;}
+  function cell(){check(cells.length<128,t(`Line ${start} has too many columns.`,`Rad ${start} har för många kolumner.`));cells.push(field);field='';closed=false;}
   function row(){cell();if(cells.some(c=>c.trim()))rows.push({line:start,cells});check(rows.length<=50000,'CSV exceeds the 50,000 row limit.');cells=[];}
   for(let i=0;i<text.length;i++) {
     const c=text[i];
     if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++;}else{quoted=false;closed=true;}}else{field+=c;if(c==='\n'||c==='\r'&&text[i+1]!=='\n')line++;}}
     else if(c===delimiter)cell();
     else if(c==='\n'||c==='\r'){row();if(c==='\r'&&text[i+1]==='\n')i++;line++;start=line;}
-    else if(c==='"'){check(!field&&!closed,`Unexpected quote on line ${line}.`);quoted=true;}
-    else {check(!closed||/\s/.test(c),`Unexpected text after a closing quote on line ${line}.`);if(!closed)field+=c;}
+    else if(c==='"'){check(!field&&!closed,t(`Unexpected quote on line ${line}.`,`Oväntat citattecken på rad ${line}.`));quoted=true;}
+    else {check(!closed||/\s/.test(c),t(`Unexpected text after a closing quote on line ${line}.`,`Oväntad text efter ett avslutande citattecken på rad ${line}.`));if(!closed)field+=c;}
   }
-  check(!quoted,`Unclosed quoted field on line ${start}.`);if(field||cells.length||closed)row();return rows;
+  check(!quoted,t(`Unclosed quoted field on line ${start}.`,`Avslutande citattecken saknas på rad ${start}.`));if(field||cells.length||closed)row();return rows;
 }
 export function planUDisc(text,before) {
   check(new TextEncoder().encode(text).length<=8*1024*1024,'CSV exceeds the 8 MB import limit.');
@@ -74,7 +75,7 @@ export function planUDisc(text,before) {
   const holes=header.map((h,i)=>/^hole\d+$/.test(h)?[+h.slice(4),i]:null).filter(Boolean).sort((a,b)=>a[0]-b[0]);
   check(holes.length>=1&&holes.length<=36&&holes.every((h,i)=>h[0]===i+1),'Use consecutive Hole1–HoleN columns (1–36).');
   const val=(r,k)=>(r.cells[header.indexOf(k)]||'').trim(), values=r=>holes.map(([,i])=>(r.cells[i]||'').trim());
-  const number=(s,min,max)=>{check(/^\+?\d+$/.test(s)&&+s>=min&&+s<=max,`Invalid number '${s}' (expected ${min}–${max}).`);return +s;};
+  const number=(s,min,max)=>{check(/^\+?\d+$/.test(s)&&+s>=min&&+s<=max,t(`Invalid number '${s}' (expected ${min}–${max}).`,`Ogiltigt tal '${s}' (förväntat ${min}–${max}).`));return +s;};
   const problems=[], groups=new Map();
   for(const row of rows.slice(1))try{
     check(row.cells.length>Math.max(...required.map(k=>header.indexOf(k)))&&row.cells.slice(header.length).every(s=>!s.trim()),'Unexpected column count.');
@@ -82,7 +83,7 @@ export function planUDisc(text,before) {
     check(course,'Course name is missing.');
     const key=`${norm(course)}\0${norm(layout)}\0${date.canonical}`;
     if(!groups.has(key))groups.set(key,{key,course,layout,date,rows:[]});groups.get(key).rows.push(row);
-  }catch(e){problems.push(`Line ${row.line}: ${e.message}`);}
+  }catch(e){problems.push(`${t('Line','Rad')} ${row.line}: ${e.message}`);}
   const after=clone(before), added=[];let duplicates=0;
   const known=new Set(before.rounds.map(r=>r.id));
   for(const g of [...groups.values()].sort((a,b)=>b.date.started-a.date.started)) {
@@ -107,13 +108,13 @@ export function planUDisc(text,before) {
       const names=scoreRows.map(r=>val(r,'playername'));
       check(names.every(Boolean)&&new Set(names.map(norm)).size===names.length,'Players need distinct, non-empty names.');
       const scores=scoreRows.map(r=>{
-        const cells=values(r);check(cells.slice(pars.length).every(s=>['','0','-'].includes(s)),`Scores extend beyond ${pars.length} holes.`);
+        const cells=values(r);check(cells.slice(pars.length).every(s=>['','0','-'].includes(s)),t(`Scores extend beyond ${pars.length} holes.`,`Det finns resultat efter hål ${pars.length}.`));
         const row=pars.map((_,i)=>['','0','-','–','—'].includes(cells[i]||'')?null:number(cells[i],1,30));
-        check(row.some(s=>s!=null),`${val(r,'playername')} has no played holes.`);
+        check(row.some(s=>s!=null),t(`${val(r,'playername')} has no played holes.`,`${val(r,'playername')} har inga spelade hål.`));
         if(val(r,'total'))check(number(val(r,'total'),1,1080)===sum(row),'Total differs from the hole scores. Correct scratched-hole placeholders in the CSV.');return row;
       });
       const roster=names.map(name=>{
-        const matches=after.players.filter(p=>norm(p.name)===norm(name));check(matches.length<=1,`Several saved players are named ${name}. Rename them, then import again.`);
+        const matches=after.players.filter(p=>norm(p.name)===norm(name));check(matches.length<=1,t(`Several saved players are named ${name}. Rename them, then import again.`,`Flera sparade spelare heter ${name}. Byt namn och importera igen.`));
         return matches[0]||{id:id(),name};
       });
       let course=saved||{...newCourse(),name:g.course,layout:g.layout,pars:clone(pars)};
@@ -127,7 +128,7 @@ export function planUDisc(text,before) {
       const round={id:rid,course:snapshot,players:roster.map(p=>p.id),scores:Object.fromEntries(roster.map((p,i)=>[p.id,scores[i]])),recorded,hole:recorded.at(-1)??0,started:g.date.started,parChanges:{},assumeCurrentPar:false};
       if(recorded.length===pars.length)round.finished=g.date.started;
       after.rounds.push(round);added.push(round);known.add(rid);
-    }catch(e){problems.push(`${g.course} · ${g.layout} · ${val(g.rows[0],'date')} (line ${g.rows[0].line}): ${e.message}`);}
+    }catch(e){problems.push(`${g.course} · ${g.layout} · ${val(g.rows[0],'date')} (${t('line','rad')} ${g.rows[0].line}): ${e.message}`);}
   }
   after.rounds.sort((a,b)=>a.started-b.started);
   return {after,rounds:added,duplicates,problems,newCourses:after.courses.length-before.courses.length,newPlayers:after.players.length-before.players.length};
