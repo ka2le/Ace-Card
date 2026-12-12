@@ -61,9 +61,9 @@ import java.io.File
         }
     }
     Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Scorebook", style = MaterialTheme.typography.titleLarge)
-        Text("Export rounds, layouts, players, active and partial scores, course drafts and their photos. Accounts and device permissions stay on this phone.")
-        QuietAction(if (busy) "Transferring…" else "Export scorebook", enabled = !busy && exportPath == null && store.error == null) {
+        Text(uiText("Scorebook", "Resultatbok"), style = MaterialTheme.typography.titleLarge)
+        Text(uiText("Export rounds, layouts, players, active and partial scores, course drafts and their photos. Accounts and device permissions stay on this phone.", "Exportera rundor, slingor, spelare, resultat från pågående och avbrutna rundor samt banutkast och tillhörande foton. Konton och behörigheter stannar på telefonen."))
+        QuietAction(if (busy) uiText("Transferring…", "Överför…") else uiText("Export scorebook", "Exportera resultatbok"), enabled = !busy && exportPath == null && store.error == null) {
             val snapshot = store.book
             busy = true; failure = null; message = null
             scope.launch {
@@ -78,33 +78,33 @@ import java.io.File
                 finally { busy = false }
             }
         }
-        QuietAction("Restore scorebook…", enabled = !busy && exportPath == null && store.error == null) { restore.launch(arrayOf("application/json", "application/octet-stream")) }
-        failure?.let { Notice("Scorebook: $it") }
-        message?.let { Text(it) }
+        QuietAction(uiText("Restore scorebook…", "Återställ resultatbok…"), enabled = !busy && exportPath == null && store.error == null) { restore.launch(arrayOf("application/json", "application/octet-stream")) }
+        failure?.let { Notice(uiText("Scorebook: ", "Resultatbok: ") + retainedMessage(it)) }
+        message?.let { Text(retainedMessage(it)) }
     }
     val archive = review
     if (archive != null) AlertDialog(
         onDismissRequest = { if (!busy) { review = null; original = null } },
-        title = { Text("Replace this scorebook?") },
+        title = { Text(uiText("Replace this scorebook?", "Ersätt resultatboken?")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                fun summary(label: String, b: Book) = "$label: ${b.rounds.size} saved rounds (${b.rounds.count { it.finished == null }} partial), ${b.courses.size} courses, ${b.courses.sumOf { it.availableLayouts.size }} layouts, ${b.players.size} players, ${if (b.draft == null) "no" else "one"} course draft, ${b.importImages.size} draft photos."
-                Text(summary("On this phone", original ?: store.book))
-                Text(summary("From file", archive.book))
-                Text("Courses from file: " + archive.book.courses.joinToString { c -> "${c.name} (${c.availableLayouts.joinToString { it.name }})" }.ifBlank { "none" })
-                Text("Players from file: " + archive.book.players.joinToString { it.name.ifBlank { "Unnamed player" } + if (it.removed) " (removed)" else "" }.ifBlank { "none" })
-                original?.active?.let { Text("Currently being scored: ${it.course.name} · ${it.course.layout}, hole ${it.hole + 1}. This round will be replaced.") }
-                archive.book.active?.let { Text("Restores active round: ${it.course.name} · ${it.course.layout}, hole ${it.hole + 1}.") }
-                Text("Replaces the entire scorebook, including player selections, notes, course order and historical layout snapshots. No merging. You can Undo before making further changes.")
-                TextButton(onClick = { reviewRounds = !reviewRounds }) { Text(if (reviewRounds) "Hide round details" else "Review round details") }
+                fun summary(label: String, b: Book) = (if (AppLanguage.swedish) "$label: sparade rundor ${b.rounds.size} (varav ${b.rounds.count { it.finished == null }} avbrutna), banor ${b.courses.size}, slingor ${b.courses.sumOf { it.availableLayouts.size }}, spelare ${b.players.size}, banutkast ${if (b.draft == null) 0 else 1}, utkastbilder ${b.importImages.size}." else "$label: ${b.rounds.size} saved rounds (${b.rounds.count { it.finished == null }} partial), ${b.courses.size} courses, ${b.courses.sumOf { it.availableLayouts.size }} layouts, ${b.players.size} players, ${if (b.draft == null) "no" else "one"} course draft, ${b.importImages.size} draft photos.")
+                Text(summary(uiText("On this phone", "På den här telefonen"), original ?: store.book))
+                Text(summary(uiText("From file", "Från fil"), archive.book))
+                Text(uiText("Courses from file: ", "Banor från filen: ") + archive.book.courses.joinToString { c -> "${c.name} (${c.availableLayouts.joinToString { c.layoutLabel(it) }})" }.ifBlank { uiText("none", "inga") })
+                Text(uiText("Players from file: ", "Spelare från filen: ") + archive.book.players.joinToString { it.name.ifBlank { uiText("Unnamed player", "Namnlös spelare") } + if (it.removed) uiText(" (removed)", " (borttagen)") else "" }.ifBlank { uiText("none", "inga") })
+                original?.active?.let { Text((if (AppLanguage.swedish) "Pågående runda: ${it.course.name} · ${it.course.displayLayout}, hål ${it.hole + 1}. Den här rundan ersätts." else "Currently being scored: ${it.course.name} · ${it.course.displayLayout}, hole ${it.hole + 1}. This round will be replaced.")) }
+                archive.book.active?.let { Text((if (AppLanguage.swedish) "Återställer pågående runda: ${it.course.name} · ${it.course.displayLayout}, hål ${it.hole + 1}." else "Restores active round: ${it.course.name} · ${it.course.displayLayout}, hole ${it.hole + 1}.")) }
+                Text(uiText("Replaces the entire scorebook, including player selections, notes, course order and historical layout snapshots. No merging. You can Undo before making further changes.", "Hela resultatboken ersätts, inklusive spelarval, anteckningar, banordning och tidigare versioner av slingor. Inga uppgifter slås ihop. Du kan ångra innan du gör fler ändringar."))
+                TextButton(onClick = { reviewRounds = !reviewRounds }) { Text(if (reviewRounds) uiText("Hide round details", "Dölj rundinformation") else uiText("Review round details", "Granska rundor")) }
                 if (reviewRounds) {
-                    Text("Replaced rounds: " + (original?.rounds.orEmpty()).asReversed().joinToString("\n") { "${it.course.name} · ${it.course.layout} · ${date(it.started)}" }.ifBlank { "none" })
-                    Text("Rounds from file: " + archive.book.rounds.asReversed().joinToString("\n") { "${it.course.name} · ${it.course.layout} · ${date(it.started)}" }.ifBlank { "none" })
+                    Text(uiText("Replaced rounds: ", "Rundor som ersätts: ") + (original?.rounds.orEmpty()).asReversed().joinToString("\n") { "${it.course.name} · ${it.course.displayLayout} · ${date(it.started)}" }.ifBlank { uiText("none", "inga") })
+                    Text(uiText("Rounds from file: ", "Rundor från filen: ") + archive.book.rounds.asReversed().joinToString("\n") { "${it.course.name} · ${it.course.displayLayout} · ${date(it.started)}" }.ifBlank { uiText("none", "inga") })
                 }
-                failure?.let { Notice(it) }
+                failure?.let { Notice(retainedMessage(it)) }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = { review = null; original = null }) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { review = null; original = null }) { Text(uiText("Cancel", "Avbryt")) } },
         confirmButton = { TextButton(enabled = !busy && store.error == null, onClick = {
             val before = original ?: return@TextButton
             if (store.book != before) { failure = "Scores changed during review. Cancel and select the file again for a current review."; return@TextButton }
@@ -114,7 +114,7 @@ import java.io.File
                 try {
                     staged = withContext(Dispatchers.IO) { archive.stagePhotos(directory) }
                     val next = staged
-                    store.change { current -> require(current == before) { "Scores changed during review. Review the file again." }; next }
+                    store.change(replaceBook = true) { current -> require(current == before) { "Scores changed during review. Review the file again." }; next }
                     if (store.error != null) error(store.error!!)
                     review = null; original = null; message = "Scorebook restored."
                     restored(before, next)
@@ -123,6 +123,6 @@ import java.io.File
                     failed(e)
                 } finally { busy = false }
             }
-        }) { Text(if (busy) "Restoring…" else "Replace scorebook") } }
+        }) { Text(if (busy) uiText("Restoring…", "Återställer…") else uiText("Replace scorebook", "Ersätt resultatbok")) } }
     )
 }

@@ -29,17 +29,17 @@ import androidx.compose.ui.unit.sp
     Box(modifier) {
         Row(Modifier.fillMaxWidth().clip(Soft).background(if (selected.isEmpty()) Panel else DiscTop)
             .clickable(role = Role.Button) { expanded = true }
-            .semantics { contentDescription = "Filter $title: ${selectedNames.ifBlank { "All" }}" }
+            .semantics { contentDescription = (if (AppLanguage.swedish) "Filtrera ${title.lowercase()}: ${selectedNames.ifBlank { "Alla" }}" else "Filter $title: ${selectedNames.ifBlank { "All" }}") }
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title + if (selected.isEmpty()) "" else " (${selected.size})", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Glyph(Mark.Chevron, Ink, Modifier.padding(start = 4.dp).size(16.dp))
         }
         DropdownMenu(expanded, { expanded = false }, Modifier.widthIn(min = 280.dp, max = 360.dp).heightIn(max = 420.dp),
             shape = Soft, containerColor = Plate) {
-            Field(search, searchChange, "Search ${title.lowercase()}", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            Field(search, searchChange, (if (AppLanguage.swedish) "Sök ${title.lowercase()}" else "Search ${title.lowercase()}"), Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             val matching = choices.filter { it.searchable.contains(search.trim(), ignoreCase = true) }
             Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(list)) {
-                if (matching.isEmpty()) Text(if (choices.isEmpty()) "No ${title.lowercase()} in history" else "No matches", Modifier.padding(16.dp), color = Quiet)
+                if (matching.isEmpty()) Text(if (choices.isEmpty()) (if (AppLanguage.swedish) "Inga ${title.lowercase()} i historiken" else "No ${title.lowercase()} in history") else uiText("No matches", "Inga träffar"), Modifier.padding(16.dp), color = Quiet)
                 matching.forEach { choice ->
                     val checked = choice.id in selected
                     Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
@@ -54,9 +54,9 @@ import androidx.compose.ui.unit.sp
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                if (selected.isNotEmpty()) QuietAction("Clear ${title.lowercase()}") { change(emptyList()) }
+                if (selected.isNotEmpty()) QuietAction((if (AppLanguage.swedish) "Rensa valet av ${title.lowercase()}" else "Clear ${title.lowercase()}")) { change(emptyList()) }
                 else Spacer(Modifier.weight(1f))
-                QuietAction("Done") { expanded = false }
+                QuietAction(uiText("Done", "Klar")) { expanded = false }
             }
         }
     }

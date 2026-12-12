@@ -9,8 +9,8 @@ import java.io.IOException
 /** Safe diagnostics: never include arbitrary server text, prompts, credentials or URLs. */
 internal class ChatFailure(
     val status: Int,val code: String,val requestId: String,val param: String="",val shape: String=""
-): IOException(listOf("HTTP $status",code,param.takeIf { it.isNotBlank() }?.let { "Field $it" },shape,
-    requestId.takeIf { it.isNotBlank() }?.let { "Request $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "))
+): IOException(listOf("HTTP $status",code,param.takeIf { it.isNotBlank() }?.let { (if (AppLanguage.swedish) "Fält $it" else "Field $it") },shape,
+    requestId.takeIf { it.isNotBlank() }?.let { (if (AppLanguage.swedish) "Begäran $it" else "Request $it") }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "))
 
 /** Reads the same Responses request as SSE or an explicitly completed JSON response. No retry. */
 internal object ChatResponses {
@@ -24,10 +24,10 @@ internal object ChatResponses {
         response.code,identifier(error?.opt("code")).ifBlank { code },requestId(response),identifier(error?.opt("param")),shape)
     private fun errorObject(json: JSONObject)=json.optJSONObject("error") ?: json.optJSONObject("response")?.optJSONObject("error")
     private fun shape(json: JSONObject)=when {
-        json.has("error") && !json.isNull("error") -> "JSON error"
-        json.has("detail") -> "JSON detail"
-        json.optString("object")=="response" -> "JSON response"
-        else -> "JSON object"
+        json.has("error") && !json.isNull("error") -> uiText("JSON error", "JSON-fel")
+        json.has("detail") -> uiText("JSON detail", "JSON-detalj")
+        json.optString("object")=="response" -> uiText("JSON response", "JSON-svar")
+        else -> uiText("JSON object", "JSON-objekt")
     }
     private fun json(source: BufferedSource,response: Response): JSONObject {
         if(source.request(JSON_LIMIT+1)) throw failure(response,"response_too_large")
@@ -66,7 +66,7 @@ internal object ChatResponses {
         if(!response.isSuccessful) {
             // Admission failures can use {detail:...}, rather than the standard {error:{...}}.
             val body=runCatching { json(source,response) }.getOrNull()
-            throw failure(response,"request_rejected",body?.let(::shape) ?: "Non-JSON error",body?.let(::errorObject))
+            throw failure(response,"request_rejected",body?.let(::shape) ?: uiText("Non-JSON error", "Fel i annat format än JSON"),body?.let(::errorObject))
         }
         if(isSse) return stream(source,response,finalOnly,onText)
         // Some gateways omit/mislabel Content-Type. Inspect bounded bytes without consuming them.
@@ -83,9 +83,9 @@ internal object ChatResponses {
             return text
         }
         throw failure(response,"unexpected_response_format",when {
-            prefix.isEmpty() -> "Empty body"
-            prefix.startsWith("<") -> "HTML body"
-            else -> "Unrecognized body"
+            prefix.isEmpty() -> uiText("Empty body", "Tom svarstext")
+            prefix.startsWith("<") -> uiText("HTML body", "HTML-svar")
+            else -> uiText("Unrecognized body", "Okänd svarstext")
         })
     }
     private fun stream(source: BufferedSource,response: Response,finalOnly: Boolean,onText: (String)->Unit): String {
@@ -109,7 +109,7 @@ internal object ChatResponses {
                     onText(text.toString())
                 }
                 "response.completed" -> event.optJSONObject("response")?.let { finalText=completedText(it,response,finalOnly) }
-                "response.failed","response.incomplete","error" -> throw failure(response,"response_failed_or_incomplete","SSE error",errorObject(event) ?: event)
+                "response.failed","response.incomplete","error" -> throw failure(response,"response_failed_or_incomplete",uiText("SSE error", "SSE-fel"),errorObject(event) ?: event)
             }
         }
         var bytes=0L

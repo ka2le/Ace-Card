@@ -43,7 +43,7 @@ data class ScorebookArchive(val book: Book, val photos: Map<String, ByteArray>) 
             require(root.getString("format") == "acecard-scorebook" && root.get("version") == 1) { "Unsupported scorebook archive." }
             val raw = root.getJSONObject("book")
             // Codec also reads older local books. Archives require the complete declared field set.
-            listOf("version", "courses", "players", "rounds", "lastPlayers", "images", "note", "catalogSeen").forEach { require(raw.has(it)) { "Incomplete scorebook: $it is missing." } }
+            listOf("version", "courses", "players", "rounds", "lastPlayers", "images", "note", "catalogSeen").forEach { require(raw.has(it)) { (if (AppLanguage.swedish) "Resultatboken är ofullständig. $it saknas." else "Incomplete scorebook: $it is missing.") } }
             fun ints(array: JSONArray, minimum: Int, maximum: Int, nullable: Boolean = false) {
                 for (i in 0 until array.length()) {
                     if (nullable && array.isNull(i)) continue

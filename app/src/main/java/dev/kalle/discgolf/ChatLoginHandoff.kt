@@ -40,7 +40,7 @@ class ChatLoginHandoff: Closeable {
                     val first=source.readUtf8LineStrict(16384).split(' ')
                     var bytes=0
                     while(true) { val line=source.readUtf8LineStrict(16384); bytes+=line.length; require(bytes<32768); if(line.isEmpty()) break }
-                    require(first.firstOrNull()=="GET") { "Invalid callback method" }
+                    require(first.firstOrNull()=="GET") { uiText("Invalid callback method", "Ogiltig metod för återanrop") }
                     ChatProtocol.callback(first.getOrNull(1).orEmpty(),state,client)
                 }
                 result=valid.getOrNull()
@@ -57,7 +57,7 @@ class ChatLoginHandoff: Closeable {
             result?.let { return@withContext it }
             // Empty speculative connections, malformed HTTP and unrelated requests do not end login.
         }
-        @Suppress("UNREACHABLE_CODE") error("Callback listener closed")
+        @Suppress("UNREACHABLE_CODE") error(uiText("Callback listener closed", "Mottagaren för återanrop har stängts"))
     }
     override fun close() { listener.close() }
 }

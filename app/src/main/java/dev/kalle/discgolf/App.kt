@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
     fun undoable(message: String, undo: () -> Unit) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (snackbar.showSnackbar(message, "Undo", withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
+            if (snackbar.showSnackbar(message, uiText("Undo", "Ångra"), withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
         }
     }
     fun deleteRound(round: Round) {
@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
         store.change { b -> b.copy(rounds = b.rounds.filterNot { it.id == round.id }) }
         if (store.error != null) return
         historyId = null
-        undoable("${removed.course.name} · ${date(removed.started)} deleted") {
+        undoable((if (AppLanguage.swedish) "${removed.course.name} · ${date(removed.started)} har tagits bort" else "${removed.course.name} · ${date(removed.started)} deleted")) {
             store.change { b ->
                 if (b.rounds.any { it.id == removed.id }) b else b.copy(rounds = b.rounds.toMutableList().apply { add(index.coerceAtMost(size), removed) })
             }
@@ -93,7 +93,7 @@ import kotlinx.coroutines.launch
         store.change { it.withoutPlayer(player.id) }
         if (store.error != null) return
         playerId = null
-        undoable("${player.name.ifBlank { "Player" }} deleted") { store.change { it.restoringPlayer(player.id, before) } }
+        undoable((if (AppLanguage.swedish) "${player.name.ifBlank { "Spelare" }} har tagits bort" else "${player.name.ifBlank { "Player" }} deleted")) { store.change { it.restoringPlayer(player.id, before) } }
     }
     val courseList = rememberLazyListState()
     val playerList = rememberLazyListState()
@@ -134,7 +134,7 @@ import kotlinx.coroutines.launch
         store.change { it.withoutCourse(course.id) }
         if (store.error != null) return
         screen = "overview"; settings = false
-        undoable("${saved.name} deleted") {
+        undoable((if (AppLanguage.swedish) "${saved.name} har tagits bort" else "${saved.name} deleted")) {
             store.change { b -> if (b.courses.any { it.id == saved.id }) b else b.copy(courses = b.courses.toMutableList().apply { add(index.coerceAtMost(size), saved) }) }
         }
     }
@@ -146,14 +146,23 @@ import kotlinx.coroutines.launch
     if (screen == "round" && round != null && !liveScorecard && historyId == null && playerId == null)
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.safeDrawing).background(holeColor(round.hole)))
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        store.error?.let { Box(Modifier.padding(12.dp)) { Notice(it, "Retry opening scores", store::retry) } }
+        store.error?.let { Box(Modifier.padding(12.dp)) { if (store.unreadable) Notice(retainedMessage(it), uiText("Retry opening scores", "Försök öppna resultaten igen"), store::retry) else Notice(retainedMessage(it), uiText("Dismiss", "Stäng"), store::dismissError) } }
+        store.pending.lastOrNull { edit ->
+            (edit.history && historyId == edit.roundId) ||
+                (!edit.history && round?.id == edit.roundId && (liveScorecard || screen == "round") && historyId == null && playerId == null)
+        }?.let { edit ->
+            val name = book.players.find { it.id == edit.player }?.name.orEmpty().ifBlank { uiText("Player", "Spelare") }
+            Box(Modifier.padding(12.dp)) {
+                Notice((if (AppLanguage.swedish) "Det gick inte att spara resultatet för $name, ${edit.intended} kast på hål ${edit.hole + 1}." else "Could not save $name’s score of ${edit.intended} on hole ${edit.hole + 1}."), uiText("Retry saving", "Försök spara igen")) { store.retryScore(edit) }
+            }
+        }
         when {
             liveScorecard && round != null -> Scorecard(round, book.players, { liveScorecard = false },
-                change = { player, hole, delta -> store.round { it.withScoreAt(player, hole, delta) } },
+                change = { player, hole, delta -> store.editScore(round.id, player, hole, delta) },
                 jump = { hole -> store.round { it.goTo(hole) }; liveScorecard = false })
             historyId != null -> book.rounds.firstOrNull { it.id == historyId }?.let { r ->
                 Scorecard(r, book.players, { historyId = null }, delete = { deleteRound(r) }) { player, hole, delta ->
-                    store.change { b -> b.copy(rounds = b.rounds.map { if (it.id == r.id) it.adjusted(player, hole, delta) else it }) }
+                    store.editScore(r.id, player, hole, delta, history = true)
                 }
             }
             playerId != null -> book.players.firstOrNull { it.id == playerId }?.let { p ->
@@ -163,8 +172,8 @@ import kotlinx.coroutines.launch
             }
             screen == "udisc-import" -> UDiscImportScreen(store, { screen = "overview" }) { plan ->
                 screen = "overview"
-                undoable("${plan.rounds.size} UDisc rounds imported") {
-                    store.change { current -> require(current == plan.after) { "The scorebook changed after import. Undo is no longer available." }; plan.before }
+                undoable((if (AppLanguage.swedish) "${if (plan.rounds.size == 1) "En runda importerades" else "${plan.rounds.size} rundor importerades"} från UDisc" else "${plan.rounds.size} UDisc rounds imported")) {
+                    store.change { current -> require(current == plan.after) { uiText("The scorebook changed after import. Undo is no longer available.", "Resultatboken har ändrats efter importen. Det går inte längre att ångra.") }; plan.before }
                 }
             }
             screen == "edit" && book.draft != null -> CourseEditor(book.draft, store, cloud, activity.location, activity.locating,
@@ -177,26 +186,28 @@ import kotlinx.coroutines.launch
                 } ?: round.course, fromRound = true) },
                 { liveScorecard = true }) { id -> historyId = id; screen = "overview" }
             settings -> {
-                PageHeader("Settings", { settings = false })
+                PageHeader(uiText("Settings", "Inställningar"), { settings = false })
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                     CodexPanel(cloud)
                     ScorebookTransfer(store) { before, restored ->
-                        undoable("Scorebook restored") {
-                            store.change { current -> require(current == restored) { "The scorebook changed after restore. Undo is no longer available." }; before }
+                        undoable(uiText("Scorebook restored", "Resultatboken har återställts")) {
+                            store.change(replaceBook = true) { current -> require(current == restored) { uiText("The scorebook changed after restore. Undo is no longer available.", "Resultatboken har ändrats efter återställningen. Det går inte längre att ångra.") }; before }
                         }
                     }
+                    HorizontalDivider(color = Quiet.copy(alpha = .15f))
+                    LanguageSetting(Modifier.padding(bottom = 16.dp))
                 }
             }
             else -> {
                 // ReadWings-style title with tools on the right; CloudBreak-style pill navigation at the bottom, under the thumb.
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PageTitle(tab, Modifier.weight(1f))
-                    if (tab == "History") QuietAction("Import UDisc CSV", enabled = store.error == null) { screen = "udisc-import" }
+                    PageTitle(tabLabel(tab), Modifier.weight(1f))
+                    if (tab == "History") QuietAction(uiText("Import UDisc CSV", "Importera UDisc-CSV"), enabled = store.error == null) { screen = "udisc-import" }
                     if (tab == "Courses" && book.courses.isNotEmpty()) {
-                        if (activity.locating) Text("Locating…", Modifier.padding(end = 10.dp), fontSize = 15.sp, color = Quiet)
-                        else Tool(Mark.Pin, "Find nearby courses", Modifier.padding(end = 8.dp)) { locate() }
+                        if (activity.locating) Text(uiText("Locating…", "Söker position…"), Modifier.padding(end = 10.dp), fontSize = 15.sp, color = Quiet)
+                        else Tool(Mark.Pin, uiText("Find nearby courses", "Hitta banor i närheten"), Modifier.padding(end = 8.dp)) { locate() }
                     }
-                    Tool(Mark.Settings, "Settings", tile = Panel) { settings = true }
+                    Tool(Mark.Settings, uiText("Settings", "Inställningar"), tile = Panel) { settings = true }
                 }
                 Box(Modifier.weight(1f)) {
                     when (tab) {
@@ -205,18 +216,18 @@ import kotlinx.coroutines.launch
                             resume = { screen = "round" }, edit = { edit(it) })
                         "History" -> Column(Modifier.fillMaxSize()) {
                             if (book.rounds.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HistoryFilter("Courses", book.historyCourseChoices(), historyCourses, historyCourseSearch, { historyCourseSearch = it }, Modifier.weight(1f)) {
+                                HistoryFilter(tabLabel("Courses"), book.historyCourseChoices(), historyCourses, historyCourseSearch, { historyCourseSearch = it }, Modifier.weight(1f)) {
                                     historyCourses = ArrayList(it); historyList.requestScrollToItem(0)
                                 }
-                                HistoryFilter("Players", book.historyPlayerChoices(), historyPlayers, historyPlayerSearch, { historyPlayerSearch = it }, Modifier.weight(1f)) {
+                                HistoryFilter(tabLabel("Players"), book.historyPlayerChoices(), historyPlayers, historyPlayerSearch, { historyPlayerSearch = it }, Modifier.weight(1f)) {
                                     historyPlayers = ArrayList(it); historyList.requestScrollToItem(0)
                                 }
                             }
                             val filtered = book.historyMatching(historyCourses, historyPlayers)
                             LazyColumn(Modifier.weight(1f), state = historyList, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                                 if (filtered.isEmpty()) item {
-                                    if (book.rounds.isEmpty()) EmptyState("No rounds yet", "Finished and ended rounds land here, newest first.")
-                                    else EmptyState("No matching rounds", "Try another course, layout or player.")
+                                    if (book.rounds.isEmpty()) EmptyState(uiText("No rounds yet", "Inga rundor än"), uiText("Finished and ended rounds land here, newest first.", "Avslutade rundor visas här, med den senaste först."))
+                                    else EmptyState(uiText("No matching rounds", "Inga matchande rundor"), uiText("Try another course, layout or player.", "Prova en annan bana, slinga eller spelare."))
                                 }
                                 items(filtered, key = { it.id }) { r -> RoundHistoryRow(r, book.players, open = { historyId = r.id }) }
                             }
@@ -225,7 +236,7 @@ import kotlinx.coroutines.launch
                     }
                 }
                 Segments(listOf("Courses", "Players", "History"), tab, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-                    height = 56.dp, label = { it }) { tab = it }
+                    height = 56.dp, label = ::tabLabel) { tab = it }
             }
         }
     }
@@ -243,19 +254,19 @@ import kotlinx.coroutines.launch
     val exploreIds = groups.explore.map { it.id }
     val personalOrder = rememberReorder(state, personalIds) { from, to -> store.change { it.movingCourse(personalIds, from, to) } }
     val exploreOrder = rememberReorder(state, exploreIds) { from, to -> store.change { it.movingCourse(exploreIds, from, to) } }
-    fun matches(c: Course) = query.isBlank() || "${c.name} ${c.area} ${c.availableLayouts.joinToString { it.name }}".contains(query.trim(), ignoreCase = true)
+    fun matches(c: Course) = query.isBlank() || "${c.name} ${c.area} ${c.availableLayouts.joinToString { c.layoutLabel(it) }}".contains(query.trim(), ignoreCase = true)
     val personal = groups.personal.filter(::matches)
     val explore = groups.explore.filter(::matches)
     val picked = pickedFeedback()
     Column(Modifier.fillMaxSize()) {
-    if (book.courses.size > 8 || query.isNotEmpty()) Field(query, search, "Find course", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+    if (book.courses.size > 8 || query.isNotEmpty()) Field(query, search, uiText("Find course", "Sök bana"), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
     LazyColumn(Modifier.weight(1f).reorderable(personalOrder, query.isBlank(), picked).reorderable(exploreOrder, query.isBlank(), picked), state = state,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         activity.locationError?.let { message -> item(key = "location-error") {
             Notice(message.message, message.action, activity::recoverLocation)
         } }
         if (personal.isEmpty() && explore.isEmpty() && query.isNotBlank()) item(key = "no-matches") {
-            Text("No courses match “$query”", Modifier.padding(8.dp), color = Quiet)
+            Text((if (AppLanguage.swedish) "Inga banor matchar ”$query”" else "No courses match “$query”"), Modifier.padding(8.dp), color = Quiet)
         }
         items(personal, key = { it.id }) { c ->
             Box(if (c.id == playing || query.isNotBlank()) Modifier else Modifier.reorderItem(personalOrder, c.id, c.name)) {
@@ -264,10 +275,10 @@ import kotlinx.coroutines.launch
                     selectLayout = { store.selectLayout(c, it) })
             }
         }
-        item(key = "add-course") { AddRow(if (book.draft != null) "Continue course setup" else "Add course") { edit(null) } }
+        item(key = "add-course") { AddRow(if (book.draft != null) uiText("Continue course setup", "Fortsätt redigera banan") else uiText("Add course", "Lägg till bana")) { edit(null) } }
         if (explore.isNotEmpty()) item(key = "explore-divider") {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Explore courses", Modifier.padding(end = 14.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Quiet)
+                Text(uiText("Explore courses", "Utforska banor"), Modifier.padding(end = 14.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Quiet)
                 HorizontalDivider(Modifier.weight(1f), color = Hairline)
             }
         }
@@ -298,48 +309,48 @@ import kotlinx.coroutines.launch
 @Composable private fun CourseTile(c: Course, active: Round?, hasRound: Boolean, nearby: Boolean,
     start: () -> Unit, resume: () -> Unit, edit: () -> Unit, end: () -> Unit, star: () -> Unit, selectLayout: (String) -> Unit) {
     val playing = active?.course ?: c
-    val details = "${playing.layout} · ${playing.pars.size} holes" + if (playing.parsVerified) " · par ${playing.par}" else " · pars unverified"
+    val details = (if (AppLanguage.swedish) "${playing.displayLayout} · ${playing.pars.size} hål" else "${playing.displayLayout} · ${playing.pars.size} holes") + if (playing.parsVerified) " · par ${playing.par}" else uiText(" · pars unverified", " · par ej kontrollerat")
     if (active != null) Column(Modifier.fillMaxWidth().clip(Card)) {
         Box(Modifier.fillMaxWidth().background(holeColor(active.hole))) {
             Rings(Modifier.matchParentSize())
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 12.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f).padding(top = 4.dp)) {
-                        Label("In play", color = Ink.copy(alpha = .62f))
+                        Label(uiText("In play", "Pågår"), color = Ink.copy(alpha = .62f))
                         Text(c.name, Modifier.padding(top = 4.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
                         Text(details, Modifier.padding(top = 2.dp), fontSize = 16.sp, color = Ink.copy(alpha = .66f))
                     }
-                    Tool(if (c.starred) Mark.StarFilled else Mark.Star, if (c.starred) "Unstar ${c.name}" else "Star ${c.name}", action = star)
-                    Tool(Mark.More, "Edit ${c.name}", action = edit)
+                    Tool(if (c.starred) Mark.StarFilled else Mark.Star, if (c.starred) (if (AppLanguage.swedish) "Ta bort ${c.name} från favoriter" else "Unstar ${c.name}") else (if (AppLanguage.swedish) "Lägg till ${c.name} i favoriter" else "Star ${c.name}"), action = star)
+                    Tool(Mark.More, (if (AppLanguage.swedish) "Redigera ${c.name}" else "Edit ${c.name}"), action = edit)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp, end = 4.dp), verticalAlignment = Alignment.Bottom) {
-                    Label("Hole", Modifier.padding(bottom = 6.dp, end = 6.dp))
+                    Label(uiText("Hole", "Hål"), Modifier.padding(bottom = 6.dp, end = 6.dp))
                     Text("${active.hole + 1}", fontSize = 40.sp, fontWeight = FontWeight.Bold, style = tightFigures(34.sp))
                     Label("Par", Modifier.padding(start = 16.dp, bottom = 6.dp, end = 6.dp))
                     Text("${active.course.pars[active.hole]}", fontSize = 26.sp, fontWeight = FontWeight.Bold, style = tightFigures(22.sp))
                     Spacer(Modifier.weight(1f))
-                    QuietAction("End round", action = end)
+                    QuietAction(uiText("End round", "Avsluta rundan"), action = end)
                 }
             }
         }
-        Action("Continue", Modifier.fillMaxWidth().semantics { contentDescription = "Continue round" }, disc = true,
+        Action(uiText("Continue", "Fortsätt"), Modifier.fillMaxWidth().semantics { contentDescription = uiText("Continue round", "Fortsätt rundan") }, disc = true,
             shape = RoundedCornerShape(0.dp), action = resume)
     } else Column(Modifier.fillMaxWidth().panel().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(top = 6.dp)) {
                 Text(c.name, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                if (c.area.isNotBlank() || nearby) Text(listOfNotNull(c.area.takeIf { it.isNotBlank() }, "Nearby".takeIf { nearby }).joinToString(" · "),
+                if (c.area.isNotBlank() || nearby) Text(listOfNotNull(c.area.takeIf { it.isNotBlank() }, uiText("Nearby", "I närheten").takeIf { nearby }).joinToString(" · "),
                     Modifier.padding(top = 2.dp), fontSize = 15.sp, color = Quiet)
             }
-            Tool(if (c.starred) Mark.StarFilled else Mark.Star, if (c.starred) "Unstar ${c.name}" else "Star ${c.name}", action = star)
-            Tool(Mark.More, "Edit ${c.name}", action = edit)
+            Tool(if (c.starred) Mark.StarFilled else Mark.Star, if (c.starred) (if (AppLanguage.swedish) "Ta bort ${c.name} från favoriter" else "Unstar ${c.name}") else (if (AppLanguage.swedish) "Lägg till ${c.name} i favoriter" else "Star ${c.name}"), action = star)
+            Tool(Mark.More, (if (AppLanguage.swedish) "Redigera ${c.name}" else "Edit ${c.name}"), action = edit)
         }
         LayoutPicker(c, selectLayout, Modifier.fillMaxWidth().padding(end = 12.dp, top = 6.dp))
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (c.parsVerified) ParProfile(c.pars, Modifier.weight(1f).padding(end = 18.dp)) else Spacer(Modifier.weight(1f))
-            val label = if (!c.parsVerified) "Check pars" else if (hasRound) "Start new" else "Start"
+            val label = if (!c.parsVerified) uiText("Check pars", "Kontrollera par") else if (hasRound) uiText("Start new", "Starta ny") else uiText("Start", "Starta")
             Action(label, Modifier.semantics {
-                contentDescription = if (!c.parsVerified) "Check pars for ${c.name}" else if (hasRound) "Stop current round and start ${c.name}, ${c.layout}" else "Start ${c.name}, ${c.layout}"
+                contentDescription = if (!c.parsVerified) (if (AppLanguage.swedish) "Kontrollera par för ${c.name}" else "Check pars for ${c.name}") else if (hasRound) (if (AppLanguage.swedish) "Avsluta pågående runda och starta ${c.name}, ${c.displayLayout}" else "Stop current round and start ${c.name}, ${c.displayLayout}") else (if (AppLanguage.swedish) "Starta ${c.name}, ${c.displayLayout}" else "Start ${c.name}, ${c.displayLayout}")
             }, disc = true, compact = true, action = if (c.parsVerified) start else edit)
         }
     }
@@ -350,16 +361,16 @@ import kotlinx.coroutines.launch
     var expanded by remember(course.id) { mutableStateOf(false) }
     val options = course.availableLayouts
     if (options.size == 1) {
-        Text("${course.layout} · ${course.pars.size} holes · " + if (course.parsVerified) "par ${course.par}" else "pars unverified",
+        Text((if (AppLanguage.swedish) "${course.displayLayout} · ${course.pars.size} hål · " else "${course.displayLayout} · ${course.pars.size} holes · ") + if (course.parsVerified) "par ${course.par}" else uiText("pars unverified", "par ej kontrollerat"),
             modifier, fontSize = 16.sp, color = Quiet)
         return
     }
     Box(modifier) {
         Row(Modifier.fillMaxWidth().clip(Soft)
-            .clickable(role = Role.Button, onClickLabel = "Choose layout", onClick = { expanded = true })
-            .semantics(mergeDescendants = true) { contentDescription = "Layout for ${course.name}: ${course.layout}, ${course.pars.size} holes, par ${course.par}" }
+            .clickable(role = Role.Button, onClickLabel = uiText("Choose layout", "Välj slinga"), onClick = { expanded = true })
+            .semantics(mergeDescendants = true) { contentDescription = (if (AppLanguage.swedish) "Slinga på ${course.name}: ${course.displayLayout}, ${course.pars.size} hål, par ${course.par}" else "Layout for ${course.name}: ${course.displayLayout}, ${course.pars.size} holes, par ${course.par}") }
             .heightIn(min = 40.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${course.layout} · ${course.pars.size} holes · " + if (course.parsVerified) "par ${course.par}" else "pars unverified",
+            Text((if (AppLanguage.swedish) "${course.displayLayout} · ${course.pars.size} hål · " else "${course.displayLayout} · ${course.pars.size} holes · ") + if (course.parsVerified) "par ${course.par}" else uiText("pars unverified", "par ej kontrollerat"),
                 Modifier.weight(1f, fill = false), fontSize = 16.sp, color = Quiet)
             Glyph(Mark.Chevron, Quiet, Modifier.padding(start = 6.dp).size(14.dp))
         }
@@ -367,11 +378,11 @@ import kotlinx.coroutines.launch
             options.forEach { layout ->
                 DropdownMenuItem(text = {
                     Column {
-                        Text(layout.name, fontSize = 18.sp, fontWeight = if (layout.id == course.layoutId) FontWeight.Bold else FontWeight.Normal)
-                        Text("${layout.pars.size} holes · " + if (layout.parsVerified) "par ${layout.par}" else "pars unverified", fontSize = 15.sp, color = Quiet)
+                        Text(course.layoutLabel(layout), fontSize = 18.sp, fontWeight = if (layout.id == course.layoutId) FontWeight.Bold else FontWeight.Normal)
+                        Text((if (AppLanguage.swedish) "${layout.pars.size} hål · " else "${layout.pars.size} holes · ") + if (layout.parsVerified) "par ${layout.par}" else uiText("pars unverified", "par ej kontrollerat"), fontSize = 15.sp, color = Quiet)
                     }
                 }, trailingIcon = { if (layout.id == course.layoutId) Glyph(Mark.Check, Ink, Modifier.size(20.dp)) },
-                    modifier = Modifier.semantics { contentDescription = "${layout.name}, ${layout.pars.size} holes, par ${layout.par}" },
+                    modifier = Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "${course.layoutLabel(layout)}, ${layout.pars.size} hål, par ${layout.par}" else "${course.layoutLabel(layout)}, ${layout.pars.size} holes, par ${layout.par}") },
                     onClick = { expanded = false; select(layout.id) })
             }
         }
@@ -382,7 +393,7 @@ import kotlinx.coroutines.launch
     store: ScoreStore, open: (String) -> Unit) {
     val roster = book.roster
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        if (roster.size > 5) Field(query, search, "Find player", Modifier.fillMaxWidth().padding(bottom = 4.dp))
+        if (roster.size > 5) Field(query, search, uiText("Find player", "Sök spelare"), Modifier.fillMaxWidth().padding(bottom = 4.dp))
         val playerOrder = rememberReorder(state, roster.map { it.id }) { from, to ->
             // Order is kept among the visible players; deleted ones stay where they were.
             store.change { b ->
@@ -394,25 +405,25 @@ import kotlinx.coroutines.launch
         val picked = pickedFeedback()
         // Hold a player and drag to reorder (not while a search filters the list).
         LazyColumn(Modifier.weight(1f).reorderable(playerOrder, query.isBlank(), picked), state = state, contentPadding = PaddingValues(bottom = 16.dp)) {
-            if (roster.isEmpty()) item { EmptyState("Who’s playing?", "Add the people you play with. Tick one as you, and rounds start with you.") }
+            if (roster.isEmpty()) item { EmptyState(uiText("Who’s playing?", "Vilka spelar?"), uiText("Add the people you play with. Tick one as you, and rounds start with you.", "Lägg till dem du spelar med. Markera dig själv så är du med från start.")) }
             items(roster.filter { it.name.contains(query, true) }, key = { it.id }) { p ->
                 val s = stats(p.id, book.rounds)
-                Column(Modifier.reorderItem(playerOrder, p.id, p.name.ifBlank { "New player" })) {
+                Column(Modifier.reorderItem(playerOrder, p.id, p.name.ifBlank { uiText("New player", "Ny spelare") })) {
                     Row(Modifier.fillMaxWidth().clickable { open(p.id) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(p.name.ifBlank { "?" }, playerTint(roster.indexOf(p)), me = p.id == book.me)
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text(p.name.ifBlank { "New player" }, Modifier.weight(1f, fill = false), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (p.id == book.me) Label("Me", Modifier.padding(start = 10.dp, bottom = 4.dp), color = Quiet)
+                                Text(p.name.ifBlank { uiText("New player", "Ny spelare") }, Modifier.weight(1f, fill = false), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (p.id == book.me) Label(uiText("Me", "Jag"), Modifier.padding(start = 10.dp, bottom = 4.dp), color = Quiet)
                             }
-                            Text(if (s.rounds == 0) "No finished rounds" else "${s.rounds} rounds · ${s.birdies} birdies", Modifier.padding(top = 2.dp), fontSize = 15.sp, color = Quiet)
+                            Text(if (s.rounds == 0) uiText("No finished rounds", "Inga färdigspelade rundor") else (if (AppLanguage.swedish) "${s.rounds} ${if (s.rounds == 1) "runda" else "rundor"} · ${s.birdies} ${if (s.birdies == 1) "birdie" else "birdies"}" else "${s.rounds} rounds · ${s.birdies} birdies"), Modifier.padding(top = 2.dp), fontSize = 15.sp, color = Quiet)
                         }
-                        s.best?.let { Column(horizontalAlignment = Alignment.End) { Text(relativeText(it), fontSize = 28.sp, fontWeight = FontWeight.Bold, style = Figures); Label("Best", color = Quiet) } }
+                        s.best?.let { Column(horizontalAlignment = Alignment.End) { Text(relativeText(it), fontSize = 28.sp, fontWeight = FontWeight.Bold, style = Figures); Label(uiText("Best", "Bäst"), color = Quiet) } }
                     }
                     Rule()
                 }
             }
-            item { Box(Modifier.padding(top = 12.dp)) { AddRow("Add player") { open(store.addPlayer().id) } } }
+            item { Box(Modifier.padding(top = 12.dp)) { AddRow(uiText("Add player", "Lägg till spelare")) { open(store.addPlayer().id) } } }
         }
     }
 }
@@ -424,16 +435,16 @@ import kotlinx.coroutines.launch
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(player.id) { if (player.name.isBlank()) nameFocus.requestFocus() }
-    val name = player.name.ifBlank { "this player" }
-    PageHeader("Players", back) {
+    val name = player.name.ifBlank { uiText("this player", "den här spelaren") }
+    PageHeader(tabLabel("Players"), back) {
         Box {
-            Tool(Mark.Settings, "Player settings") { menu = true }
+            Tool(Mark.Settings, uiText("Player settings", "Spelarinställningar")) { menu = true }
             DropdownMenu(menu, { menu = false }, shape = Soft, containerColor = Plate) {
-                MenuItem("Delete player", danger = true) { menu = false; confirm = true }
+                MenuItem(uiText("Delete player", "Ta bort spelare"), danger = true) { menu = false; confirm = true }
             }
         }
     }
-    if (confirm) Confirm("Delete $name?", "They leave the Players list. Rounds they played keep their scores.", "Delete",
+    if (confirm) Confirm((if (AppLanguage.swedish) "Ta bort $name?" else "Delete $name?"), uiText("They leave the Players list. Rounds they played keep their scores.", "Spelaren tas bort från spelarlistan. Resultaten finns kvar i tidigare rundor."), uiText("Delete", "Ta bort"),
         { confirm = false }) { confirm = false; delete() }
     val s = stats(player.id, book.rounds)
     val index = book.roster.indexOf(player).coerceAtLeast(0)
@@ -441,7 +452,7 @@ import kotlinx.coroutines.launch
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(player.name.ifBlank { "?" }, playerTint(index), size = 56.dp)
-                Field(player.name, rename, "Player name", Modifier.weight(1f).padding(start = 14.dp, end = 12.dp).focusRequester(nameFocus), size = 28,
+                Field(player.name, rename, uiText("Player name", "Spelarens namn"), Modifier.weight(1f).padding(start = 14.dp, end = 12.dp).focusRequester(nameFocus), size = 28,
                     options = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     actions = KeyboardActions(onDone = { focusManager.clearFocus() }))
                 // Only one player can be "me"; turning it on here moves the mark from anyone else.
@@ -451,21 +462,21 @@ import kotlinx.coroutines.launch
         item {
             Column(Modifier.fillMaxWidth().panel().padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Stat(s.rounds.toString(), "Finished")
-                    Stat(s.average?.let { "%.1f".format(it) } ?: "—", "Avg. strokes")
-                    Stat(s.best?.let(::relativeText) ?: "—", "Best to par")
+                    Stat(s.rounds.toString(), uiText("Finished", "Färdigspelade"))
+                    Stat(s.average?.let { "%.1f".format(AppLanguage.locale, it) } ?: "—", uiText("Avg. strokes", "Kast i snitt"))
+                    Stat(s.best?.let(::relativeText) ?: "—", uiText("Best to par", "Bäst mot par"))
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ResultCount(s.eagles, "Eagles+", Result.Eagle.color, Modifier.weight(1f))
                     ResultCount(s.birdies, "Birdies", Result.Birdie.color, Modifier.weight(1f))
-                    ResultCount(s.pars, "Pars", Result.Par.color, Modifier.weight(1f))
+                    ResultCount(s.pars, uiText("Pars", "Par"), Result.Par.color, Modifier.weight(1f))
                     ResultCount(s.bogeys, "Bogeys+", Result.Bogey.color, Modifier.weight(1f))
                 }
             }
         }
         val played = book.rounds.asReversed().filter { player.id in it.players }
-        if (played.isEmpty()) item { Text("Finished rounds will appear here.", color = Quiet, fontSize = 17.sp) }
-        else item { Label("Rounds", Modifier.padding(top = 8.dp), color = Quiet) }
+        if (played.isEmpty()) item { Text(uiText("Finished rounds will appear here.", "Här visas färdigspelade rundor."), color = Quiet, fontSize = 17.sp) }
+        else item { Label(uiText("Rounds", "Rundor"), Modifier.padding(top = 8.dp), color = Quiet) }
         items(played, key = { it.id }) { r -> RoundHistoryRow(r, book.players, player.id) { history(r.id) } }
     }
 }
@@ -479,13 +490,13 @@ import kotlinx.coroutines.launch
         Text(label, fontSize = 13.sp, color = Ink.copy(alpha = .72f), maxLines = 1)
     }
 }
-fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(time))
+fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", AppLanguage.locale).format(Date(time))
 
 /** The same played round keeps its identity and navigation in History and a player's profile. */
 @Composable private fun RoundHistoryRow(round: Round, players: List<Player>, player: String? = null, open: () -> Unit) {
-    val day = remember(round.started) { SimpleDateFormat("d", Locale.getDefault()).format(Date(round.started)) }
-    val month = remember(round.started) { SimpleDateFormat("MMM", Locale.getDefault()).format(Date(round.started)) }
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open scorecard", onClick = open).padding(vertical = 14.dp), verticalAlignment = Alignment.Top) {
+    val day = remember(round.started, AppLanguage.locale) { SimpleDateFormat("d", AppLanguage.locale).format(Date(round.started)) }
+    val month = remember(round.started, AppLanguage.locale) { SimpleDateFormat("MMM", AppLanguage.locale).format(Date(round.started)) }
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = uiText("Open scorecard", "Öppna scorekort"), onClick = open).padding(vertical = 14.dp), verticalAlignment = Alignment.Top) {
         // A date stub, like the corner of a printed card.
         Column(Modifier.width(52.dp).clip(Soft).background(Panel).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(day, fontSize = 24.sp, fontWeight = FontWeight.Bold, style = tightFigures(22.sp))
@@ -493,18 +504,18 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(round.course.name, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${round.course.layout} · ${date(round.started)}" + if (round.finished == null) " · ${round.recorded.size} of ${round.course.pars.size} holes" else "",
+            Text("${round.course.displayLayout} · ${date(round.started)}" + if (round.finished == null) (if (AppLanguage.swedish) " · ${round.recorded.size} av ${round.course.pars.size} hål" else " · ${round.recorded.size} of ${round.course.pars.size} holes") else "",
                 Modifier.padding(top = 1.dp), fontSize = 15.sp, color = Quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (player != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                 Text(relativeText(round.relative(player)), fontSize = 22.sp, fontWeight = FontWeight.Bold, style = Figures)
-                Text("${round.total(player)} total", Modifier.padding(start = 8.dp), fontSize = 16.sp, color = Quiet, style = Figures)
+                Text((if (AppLanguage.swedish) "${round.total(player)} totalt" else "${round.total(player)} total"), Modifier.padding(start = 8.dp), fontSize = 16.sp, color = Quiet, style = Figures)
             }
             // The whole group on one row, best first, sharing the width (four per row, no scrolling).
             else round.players.sortedBy { round.total(it) }.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { id ->
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                            Text(players.firstOrNull { it.id == id }?.name.orEmpty().ifBlank { "Player" }, Modifier.weight(1f, fill = false),
+                            Text(players.firstOrNull { it.id == id }?.name.orEmpty().ifBlank { uiText("Player", "Spelare") }, Modifier.weight(1f, fill = false),
                                 fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(relativeText(round.relative(id)), Modifier.padding(start = 5.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, style = Figures)
                         }
@@ -523,7 +534,7 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
  * to adjust it directly underneath that player's row; changes save immediately.
  */
 @Composable fun Scorecard(round: Round, players: List<Player>, back: () -> Unit, jump: ((Int) -> Unit)? = null, delete: (() -> Unit)? = null, change: (String, Int, Int) -> Unit) {
-    fun name(id: String) = players.firstOrNull { it.id == id }?.name.orEmpty().ifBlank { "Player" }
+    fun name(id: String) = players.firstOrNull { it.id == id }?.name.orEmpty().ifBlank { uiText("Player", "Spelare") }
     var selectedPlayer by rememberSaveable(round.id) { mutableStateOf<String?>(null) }
     var selectedHole by rememberSaveable(round.id) { mutableIntStateOf(-1) }
     var menu by remember { mutableStateOf(false) }
@@ -532,15 +543,15 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
     Column(Modifier.fillMaxSize()) {
         PageHeader(round.course.name, back) {
             if (delete != null) Box {
-                Tool(Mark.Settings, "Round settings") { menu = true }
+                Tool(Mark.Settings, uiText("Round settings", "Inställningar för rundan")) { menu = true }
                 DropdownMenu(menu, { menu = false }, shape = Soft, containerColor = Plate) {
-                    MenuItem("Delete round", danger = true) { menu = false; delete() }
+                    MenuItem(uiText("Delete round", "Ta bort runda"), danger = true) { menu = false; delete() }
                 }
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Text("${round.course.layout} · ${date(round.started)}" + if (round.finished == null) {
-                if (jump != null) " · ${round.recorded.size} of ${pars.size} holes recorded" else " · ${round.recorded.size} of ${pars.size} holes · partial round"
+            Text("${round.course.displayLayout} · ${date(round.started)}" + if (round.finished == null) {
+                if (jump != null) (if (AppLanguage.swedish) " · ${round.recorded.size} av ${pars.size} hål registrerade" else " · ${round.recorded.size} of ${pars.size} holes recorded") else (if (AppLanguage.swedish) " · ${round.recorded.size} av ${pars.size} hål · avbruten runda" else " · ${round.recorded.size} of ${pars.size} holes · partial round")
             } else "", Modifier.padding(start = 4.dp), color = Quiet, fontSize = 16.sp)
             // Every player on one row, sharing the width: up to four per row, no sideways scrolling.
             Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -574,12 +585,12 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
                     Column(Modifier.fillMaxWidth().bringIntoViewRequester(currentBlock).clip(RoundedCornerShape(16.dp)).background(Plate)
                         .border(1.dp, Hairline, RoundedCornerShape(16.dp))) {
                         Row(Modifier.fillMaxWidth().height(if (jump != null) 46.dp else 34.dp).background(Ink), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Hole", Modifier.width(side).padding(start = 8.dp), fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
+                            Text(uiText("Hole", "Hål"), Modifier.width(side).padding(start = 8.dp), fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
                             block.forEach { i ->
                                 val current = jump != null && i == round.hole
                                 Box(Modifier.weight(1f).fillMaxHeight()
-                                    .then(if (jump != null) Modifier.clickable(onClickLabel = "Open hole ${i + 1}") { jump(i) } else Modifier)
-                                    .semantics { contentDescription = "Hole ${i + 1}" + if (current) ", current" else "" }, contentAlignment = Alignment.Center) {
+                                    .then(if (jump != null) Modifier.clickable(onClickLabel = (if (AppLanguage.swedish) "Öppna hål ${i + 1}" else "Open hole ${i + 1}")) { jump(i) } else Modifier)
+                                    .semantics { contentDescription = (if (AppLanguage.swedish) "Hål ${i + 1}" else "Hole ${i + 1}") + if (current) uiText(", current", ", aktuellt") else "" }, contentAlignment = Alignment.Center) {
                                     Text("${i + 1}", Modifier.requiredSize(28.dp)
                                         .then(if (current) Modifier.background(DiscTop, CircleShape) else Modifier)
                                         .wrapContentHeight(), textAlign = TextAlign.Center, fontSize = 16.sp, fontWeight = FontWeight.Bold,
@@ -595,7 +606,7 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
                                 val old = round.parChanges[i]
                                 Text("${pars[i]}" + if (old != null) "*" else "", Modifier.weight(1f)
                                     .background(if (old != null) CourseEditHighlight else Color.Transparent)
-                                    .semantics { if (old != null) contentDescription = "Hole ${i + 1}: par changed from $old to ${pars[i]}" },
+                                    .semantics { if (old != null) contentDescription = (if (AppLanguage.swedish) "Hål ${i + 1}: par ändrat från $old till ${pars[i]}" else "Hole ${i + 1}: par changed from $old to ${pars[i]}") },
                                     textAlign = TextAlign.Center, fontSize = 15.sp, color = if (old != null) Ink else Quiet, style = Figures)
                             }
                             repeat(perRow - block.size) { Spacer(Modifier.weight(1f)) }
@@ -617,11 +628,11 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
                                             drawRect(CourseEditHighlight, Offset(0f, size.height - 4.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 4.dp.toPx()))
                                         } else Modifier)
                                         .then(if (selected) Modifier.border(2.dp, Ink, RoundedCornerShape(8.dp)) else Modifier)
-                                        .clickable(onClickLabel = "Change ${name(id)}, hole ${i + 1}") { selectedPlayer = id; selectedHole = i },
+                                        .clickable(onClickLabel = (if (AppLanguage.swedish) "Ändra resultat för ${name(id)}, hål ${i + 1}" else "Change ${name(id)}, hole ${i + 1}")) { selectedPlayer = id; selectedHole = i },
                                         contentAlignment = Alignment.Center) {
-                                        if (score == null) Text("·", Modifier.semantics { contentDescription = "${name(id)}, hole ${i + 1}: unplayed" }, fontSize = 22.sp, color = Quiet.copy(alpha = .6f))
-                                        else ScoreMark(score, pars[i], 16.sp, 28.dp, fill = scoreColor(score, pars[i]), modifier = Modifier.semantics { contentDescription = "${name(id)}, hole ${i + 1}: $score, ${scoreName(score, pars[i])}" +
-                                            (round.parChanges[i]?.let { ", adjusted after par changed from $it to ${pars[i]}" } ?: "") })
+                                        if (score == null) Text("·", Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "${name(id)}, hål ${i + 1}: inte spelat" else "${name(id)}, hole ${i + 1}: unplayed") }, fontSize = 22.sp, color = Quiet.copy(alpha = .6f))
+                                        else ScoreMark(score, pars[i], 16.sp, 28.dp, fill = scoreColor(score, pars[i]), modifier = Modifier.semantics { contentDescription = (if (AppLanguage.swedish) "${name(id)}, hål ${i + 1}: $score, ${scoreName(score, pars[i])}" else "${name(id)}, hole ${i + 1}: $score, ${scoreName(score, pars[i])}") +
+                                            (round.parChanges[i]?.let { (if (AppLanguage.swedish) ", justerat när par ändrades från $it till ${pars[i]}" else ", adjusted after par changed from $it to ${pars[i]}") } ?: "") })
                                     }
                                 }
                                 repeat(perRow - block.size) { Spacer(Modifier.weight(1f)) }
@@ -636,20 +647,20 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
                                         Column(Modifier.weight(1f).padding(start = 4.dp)) {
                                             Text(name(id), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                                             val entered = round.scores[id]?.getOrNull(selectedHole)
-                                            Text("Hole ${selectedHole + 1} · par ${pars[selectedHole]}" + (entered?.let { " · ${result(it, pars[selectedHole]).label}" } ?: ""),
+                                            Text((if (AppLanguage.swedish) "Hål ${selectedHole + 1} · par ${pars[selectedHole]}" else "Hole ${selectedHole + 1} · par ${pars[selectedHole]}") + (entered?.let { " · ${result(it, pars[selectedHole]).label}" } ?: ""),
                                                 color = Quiet, fontSize = 16.sp)
                                             round.parChanges[selectedHole]?.let { old ->
-                                                Text("Par $old → ${pars[selectedHole]} · score kept relative to par", fontSize = 14.sp, color = Quiet)
+                                                Text((if (AppLanguage.swedish) "Par $old → ${pars[selectedHole]} · resultatet i förhållande till par är oförändrat" else "Par $old → ${pars[selectedHole]} · score kept relative to par"), fontSize = 14.sp, color = Quiet)
                                             }
                                         }
-                                        Tool(Mark.Close, "Close score adjustment") { selectedPlayer = null; selectedHole = -1 }
+                                        Tool(Mark.Close, uiText("Close score adjustment", "Stäng resultatjustering")) { selectedPlayer = null; selectedHole = -1 }
                                     }
                                     if (round.scores[id]?.getOrNull(selectedHole) == null) {
-                                        QuietAction("Record par") { change(id, selectedHole, 0) }
+                                        QuietAction(uiText("Record par", "Registrera par")) { change(id, selectedHole, 0) }
                                     }
                                     Stepper(round.score(id, selectedHole), pars[selectedHole],
-                                        "Fewer strokes for ${name(id)} on hole ${selectedHole + 1}", "More strokes for ${name(id)} on hole ${selectedHole + 1}",
-                                        "${name(id)}: ${round.score(id, selectedHole)} strokes on hole ${selectedHole + 1}", Modifier.fillMaxWidth().padding(top = 8.dp),
+                                        (if (AppLanguage.swedish) "Färre kast för ${name(id)} på hål ${selectedHole + 1}" else "Fewer strokes for ${name(id)} on hole ${selectedHole + 1}"), (if (AppLanguage.swedish) "Fler kast för ${name(id)} på hål ${selectedHole + 1}" else "More strokes for ${name(id)} on hole ${selectedHole + 1}"),
+                                        (if (AppLanguage.swedish) "${name(id)}: ${round.score(id, selectedHole)} kast på hål ${selectedHole + 1}" else "${name(id)}: ${round.score(id, selectedHole)} strokes on hole ${selectedHole + 1}"), Modifier.fillMaxWidth().padding(top = 8.dp),
                                         height = 64.dp, keyWidth = 72.dp, fontSize = 32.sp) { delta -> change(id, selectedHole, delta) }
                                 }
                             }
@@ -659,9 +670,9 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
             }
             ScoreLegend(Modifier.padding(top = 18.dp, start = 4.dp))
             Column(Modifier.padding(start = 4.dp, top = 14.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (round.parChanges.isNotEmpty()) Text("* Par changed during this round; entered scores stay relative to par.", fontSize = 14.sp, color = Quiet)
-                Text(if (jump != null) "Totals include hole ${round.hole + 1}. Tap a hole number to play it, a score to adjust it."
-                    else "Tap a score to adjust it.", fontSize = 14.sp, color = Quiet)
+                if (round.parChanges.isNotEmpty()) Text(uiText("* Par changed during this round; entered scores stay relative to par.", "* Par ändrades under rundan. Registrerade resultat behåller samma avvikelse från par."), fontSize = 14.sp, color = Quiet)
+                Text(if (jump != null) (if (AppLanguage.swedish) "Hål ${round.hole + 1} ingår i summan. Tryck på ett hålnummer för att spela hålet eller på ett resultat för att justera det." else "Totals include hole ${round.hole + 1}. Tap a hole number to play it, a score to adjust it.")
+                    else uiText("Tap a score to adjust it.", "Tryck på ett resultat för att justera det."), fontSize = 14.sp, color = Quiet)
             }
         }
     }
@@ -672,8 +683,8 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
     val context = LocalContext.current
     var browserError by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.signingIn) { Text(state.status, fontSize = 16.sp); QuietAction("Cancel sign-in", action = cloud::cancelLogin) }
-        else if (!state.allowed) Action("Continue with ChatGPT", Modifier.fillMaxWidth(), enabled = !state.busy) {
+        if (state.signingIn) { Text(retainedMessage(state.status), fontSize = 16.sp); QuietAction(uiText("Cancel sign-in", "Avbryt inloggning"), action = cloud::cancelLogin) }
+        else if (!state.allowed) Action(uiText("Continue with ChatGPT", "Fortsätt med ChatGPT"), Modifier.fillMaxWidth(), enabled = !state.busy) {
             cloud.signIn(state.retryClient.ifBlank { state.active }.takeIf { it.isNotBlank() }) { url ->
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     .onFailure { browserError = "No browser available to sign in. Install or enable a browser, then try again."; cloud.cancelLogin() }
@@ -681,19 +692,19 @@ fun date(time: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault(
         }
         if (state.allowed) {
             if (state.accounts.size > 1) state.accounts.forEach { account ->
-                QuietAction((if (account.client == state.active) "✓ " else "") + account.label, enabled = !state.busy, action = { cloud.select(account.client) })
+                QuietAction((if (account.client == state.active) "✓ " else "") + account.displayLabel, enabled = !state.busy, action = { cloud.select(account.client) })
             }
             var choosing by remember { mutableStateOf(false) }
             Box {
-                QuietAction(state.models.firstOrNull { it.slug == state.model }?.name ?: "Choose model", enabled = !state.busy) { choosing = true }
+                QuietAction(state.models.firstOrNull { it.slug == state.model }?.name ?: uiText("Choose model", "Välj modell"), enabled = !state.busy) { choosing = true }
                 DropdownMenu(choosing, { choosing = false }) {
                     state.models.forEach { model -> DropdownMenuItem(text = { Text(model.name) }, onClick = { cloud.model(model.slug); choosing = false }) }
                 }
             }
-            Row { QuietAction("Refresh models", enabled = !state.busy, action = { cloud.refreshModels() }); QuietAction("Sign out", enabled = !state.busy, action = { cloud.signOut() }) }
+            Row { QuietAction(uiText("Refresh models", "Uppdatera modellistan"), enabled = !state.busy, action = { cloud.refreshModels() }); QuietAction(uiText("Sign out", "Logga ut"), enabled = !state.busy, action = { cloud.signOut() }) }
         }
-        if (state.busy) Text(state.status, fontSize = 15.sp, color = Quiet)
-        if (state.error.isNotBlank()) Notice("Codex: ${state.error}")
-        browserError?.let { Notice(it) }
+        if (state.busy) Text(retainedMessage(state.status), fontSize = 15.sp, color = Quiet)
+        if (state.error.isNotBlank()) Notice("Codex: ${retainedMessage(state.error)}")
+        browserError?.let { Notice(retainedMessage(it)) }
     }
 }

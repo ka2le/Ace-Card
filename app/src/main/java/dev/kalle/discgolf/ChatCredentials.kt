@@ -29,7 +29,7 @@ class ChatCredentials(context: Context) {
         // API 28 AtomicFile can recover its .bak after an interrupted replacement.
         if(!file.baseFile.exists() && !File(file.baseFile.path+".bak").exists()) return JSONObject().put("host","urn:uuid:${UUID.randomUUID()}").put("accounts",JSONArray())
         val bytes=file.openRead().use { it.readBytes() }
-        require(bytes.size in 29..1048576) { "Invalid credential storage" }
+        require(bytes.size in 29..1048576) { uiText("Invalid credential storage", "Ogiltig lagring av inloggningsuppgifter") }
         val cipher=Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
         return JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))

@@ -100,10 +100,16 @@ fun playerTint(index: Int) = PlayerTints[index.mod(PlayerTints.size)]
  * Every score has a colour as well as its scorecard mark, so an entry reads at a glance:
  * ace blue, eagle mint, birdie green, par a slight grey, bogey red, double purple, triple+ brown.
  */
-enum class Result(val label: String, val color: Color) {
+enum class Result(private val english: String, val color: Color) {
     Ace("Ace", Color(0xFFC2DAF4)), Eagle("Eagle", Color(0xFFA9DDCB)), Birdie("Birdie", Color(0xFFCDE8C2)),
     Par("Par", Color(0xFFE8E7E2)), Bogey("Bogey", Color(0xFFF5CDC8)), Double("Double", Color(0xFFDDCFEF)),
-    Triple("Triple+", Color(0xFFE2CFBA))
+    Triple("Triple+", Color(0xFFE2CFBA));
+
+    val label: String get() = when (this) {
+        Double -> uiText(english, "Dubbel")
+        Triple -> uiText(english, "Trippel+")
+        else -> english
+    }
 }
 fun result(score: Int, par: Int): Result {
     val d = score - par
@@ -354,7 +360,7 @@ private fun DrawScope.drawGlyph(mark: Mark, color: Color) {
     val background = tile ?: if (outlined) Panel else null
     val shape = if (background != null) Soft else CircleShape
     Box(modifier.size(48.dp).clip(shape).then(if (background != null) Modifier.background(background) else Modifier)
-        .combinedClickable(onClickLabel = label, onLongClickLabel = "Show name", onLongClick = { help = true }, onClick = action)
+        .combinedClickable(onClickLabel = label, onLongClickLabel = uiText("Show name", "Visa namn"), onLongClick = { help = true }, onClick = action)
         .semantics { contentDescription = label; role = Role.Button }, contentAlignment = Alignment.Center) {
         Glyph(mark, tint)
         if (help) Popup(alignment = Alignment.TopCenter, offset = IntOffset(0, -150), onDismissRequest = { help = false }) {
@@ -481,7 +487,7 @@ fun tightFigures(lineHeight: TextUnit) = Figures.copy(lineHeight = lineHeight,
 /** A square hairline checkbox with its label; the whole row is the target. */
 @Composable fun CheckRow(label: String, checked: Boolean, modifier: Modifier = Modifier, change: (Boolean) -> Unit) {
     Row(modifier.heightIn(min = 48.dp).clip(Soft).clickable(role = Role.Checkbox, onClickLabel = label) { change(!checked) }
-        .semantics(mergeDescendants = true) { stateDescription = if (checked) "Checked" else "Not checked" }.padding(end = 8.dp),
+        .semantics(mergeDescendants = true) { stateDescription = if (checked) uiText("Checked", "Markerad") else uiText("Not checked", "Inte markerad") }.padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(22.dp).border(1.5.dp, Ink, RoundedCornerShape(5.dp)).background(if (checked) Ink else Color.Transparent, RoundedCornerShape(5.dp)),
             contentAlignment = Alignment.Center) {
@@ -498,11 +504,11 @@ fun tightFigures(lineHeight: TextUnit) = Figures.copy(lineHeight = lineHeight,
 @Composable fun MeChip(checked: Boolean, modifier: Modifier = Modifier, change: (Boolean) -> Unit) {
     Row(modifier.heightIn(min = 48.dp).clip(Pill).background(if (checked) Ink else Color.Transparent)
         .border(1.5.dp, if (checked) Ink else Hairline, Pill)
-        .clickable(role = Role.Checkbox, onClickLabel = "This is me") { change(!checked) }
-        .semantics(mergeDescendants = true) { contentDescription = "This is me"; stateDescription = if (checked) "Checked" else "Not checked" }
+        .clickable(role = Role.Checkbox, onClickLabel = uiText("This is me", "Det här är jag")) { change(!checked) }
+        .semantics(mergeDescendants = true) { contentDescription = uiText("This is me", "Det här är jag"); stateDescription = if (checked) uiText("Checked", "Markerad") else uiText("Not checked", "Inte markerad") }
         .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (checked) FlyingDisc(Modifier.padding(end = 8.dp).size(20.dp, 9.dp))
-        Text("Me", color = if (checked) Color.White else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(uiText("Me", "Jag"), color = if (checked) Color.White else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -541,9 +547,9 @@ fun initials(name: String): String {
                 val current = i == round.hole
                 val reachable = go != null && !current && round.canGoTo(i)
                 Box(Modifier.width(cellWidth).fillMaxHeight()
-                    .then(if (reachable) Modifier.clickable(role = Role.Button, onClickLabel = "Go to hole ${i + 1}") { go?.invoke(i) } else Modifier)
+                    .then(if (reachable) Modifier.clickable(role = Role.Button, onClickLabel = (if (AppLanguage.swedish) "Gå till hål ${i + 1}" else "Go to hole ${i + 1}")) { go?.invoke(i) } else Modifier)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "Hole ${i + 1}, par $par" + when { current -> ", current"; i in round.recorded -> ", recorded"; else -> "" }
+                        contentDescription = (if (AppLanguage.swedish) "Hål ${i + 1}, par $par" else "Hole ${i + 1}, par $par") + when { current -> uiText(", current", ", aktuellt"); i in round.recorded -> uiText(", recorded", ", registrerat"); else -> "" }
                         selected = current
                     }
                     .drawBehind {
@@ -583,7 +589,7 @@ fun initials(name: String): String {
 }
 @Composable fun PageHeader(title: String, back: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tool(Mark.Back, "Back", action = back)
+        Tool(Mark.Back, uiText("Back", "Tillbaka"), action = back)
         Text(title, Modifier.weight(1f).padding(start = 4.dp, end = 12.dp), color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailing()
@@ -602,7 +608,7 @@ fun initials(name: String): String {
         title = { Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold) },
         text = { Text(text, fontSize = 17.sp, color = Quiet, lineHeight = 24.sp) },
         confirmButton = { QuietAction(confirm, color = Danger, action = accept) },
-        dismissButton = { QuietAction("Cancel", action = dismiss) })
+        dismissButton = { QuietAction(uiText("Cancel", "Avbryt"), action = dismiss) })
 }
 
 /** Centred empty state: a disc in flight over a dashed path, and a line of text. */

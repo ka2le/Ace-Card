@@ -51,12 +51,12 @@ import androidx.compose.ui.unit.Dp
         val player = store.addPlayer()
         store.round { it.replacePlayer(index.coerceAtMost(it.players.size), player.id) }
     }
-    fun step(id: String, delta: Int) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); store.round { it.withScore(id, delta) } }
-    fun name(id: String) = players.firstOrNull { it.id == id }?.name.orEmpty().ifBlank { "Player" }
+    fun step(id: String, delta: Int) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); store.editScore(round.id, id, round.hole, delta) }
+    fun name(id: String) = players.firstOrNull { it.id == id }?.name.orEmpty().ifBlank { uiText("Player", "Spelare") }
     val scoringList = rememberLazyListState()
     HoleGallery(round, store) { round, interactive, navigate ->
     fun forward() = navigate { if (it.canAdvance) it.next() else it }
-    fun totalDescription(id: String) = "${players.firstOrNull { it.id == id }?.name}: total ${round.total(id)}, ${relativeText(round.relative(id))} to par"
+    fun totalDescription(id: String) = (if (AppLanguage.swedish) "${players.firstOrNull { it.id == id }?.name}: totalt ${round.total(id)}, ${relativeText(round.relative(id))} mot par" else "${players.firstOrNull { it.id == id }?.name}: total ${round.total(id)}, ${relativeText(round.relative(id))} to par")
     val par = round.course.pars[round.hole]
     val last = round.hole == round.course.pars.lastIndex
     val canFinish = last && (round.recorded + round.hole).size == round.course.pars.size
@@ -88,35 +88,35 @@ import androidx.compose.ui.unit.Dp
                 val parSize = if (big) 60.sp else 40.sp
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.padding(bottom = 2.dp)) {
-                        Label("Hole", Modifier.padding(top = 10.dp, bottom = if (big) 8.dp else 4.dp))
+                        Label(uiText("Hole", "Hål"), Modifier.padding(top = 10.dp, bottom = if (big) 8.dp else 4.dp))
                         Text("${round.hole + 1}", fontSize = numberSize, fontWeight = FontWeight.Bold, style = tightFigures(numberSize * .8f))
                     }
                     Column(Modifier.weight(1f).padding(start = 16.dp), horizontalAlignment = Alignment.End) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).padding(end = 8.dp), horizontalAlignment = Alignment.End) {
                                 Text(round.course.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(round.course.layout, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ink.copy(alpha = .62f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(round.course.displayLayout, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ink.copy(alpha = .62f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Box {
-                                Tool(Mark.Settings, "Round settings", tile = Color.White.copy(alpha = .5f)) { settings = true }
+                                Tool(Mark.Settings, uiText("Round settings", "Inställningar för rundan"), tile = Color.White.copy(alpha = .5f)) { settings = true }
                                 DropdownMenu(settings && interactive, { settings = false }, Modifier.width(288.dp), shape = Soft, containerColor = Plate) {
-                                    MenuItem("Keep screen on", trailing = { Switch(keepAwake, { keepAwake = it }, colors = SwitchDefaults.colors(checkedTrackColor = Ink)) }) { keepAwake = !keepAwake }
+                                    MenuItem(uiText("Keep screen on", "Håll skärmen tänd"), trailing = { Switch(keepAwake, { keepAwake = it }, colors = SwitchDefaults.colors(checkedTrackColor = Ink)) }) { keepAwake = !keepAwake }
                                     Rule()
-                                    MenuItem("Courses") { settings = false; courses() }
-                                    MenuItem("Edit course") { settings = false; edit() }
-                                    if (!round.rosterOpen && !round.adding) MenuItem("Add & edit players") { settings = false; store.round { it.startingToAdd() } }
+                                    MenuItem(tabLabel("Courses")) { settings = false; courses() }
+                                    MenuItem(uiText("Edit course", "Redigera bana")) { settings = false; edit() }
+                                    if (!round.rosterOpen && !round.adding) MenuItem(uiText("Add & edit players", "Lägg till och redigera spelare")) { settings = false; store.round { it.startingToAdd() } }
                                     Rule()
-                                    MenuItem(if (round.players.isEmpty()) "Close empty round" else "End & keep scores") {
+                                    MenuItem(if (round.players.isEmpty()) uiText("Close empty round", "Stäng tom runda") else uiText("End & keep scores", "Avsluta och behåll resultaten")) {
                                         store.endEarly(); if (store.error == null) { settings = false; courses() }
                                     }
                                 }
                             }
                         }
                         Row(Modifier.padding(top = if (big) 14.dp else 6.dp, end = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
-                            Row(Modifier.padding(bottom = 2.dp).clip(Pill).background(Color.White.copy(alpha = .55f)).clickable(onClickLabel = "Scorecard", onClick = scorecard)
+                            Row(Modifier.padding(bottom = 2.dp).clip(Pill).background(Color.White.copy(alpha = .55f)).clickable(onClickLabel = uiText("Scorecard", "Scorekort"), onClick = scorecard)
                                 .heightIn(min = 44.dp).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Glyph(Mark.Grid, Ink, Modifier.size(20.dp))
-                                Text("Scorecard", Modifier.padding(start = 8.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Text(uiText("Scorecard", "Scorekort"), Modifier.padding(start = 8.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.weight(1f))
                             Label("Par", Modifier.padding(start = 12.dp, end = 8.dp, bottom = 4.dp))
@@ -155,8 +155,8 @@ import androidx.compose.ui.unit.Dp
             itemsIndexed(round.players, key = { _, id -> id }) { index, id ->
                 val player = players.firstOrNull { it.id == id }
                 val score = round.score(id)
-                val scoreLabel = "${player?.name}: $score strokes on hole ${round.hole + 1}, ${scoreName(score, par)}"
-                val minus = "Fewer strokes for ${player?.name}"; val plus = "More strokes for ${player?.name}"
+                val scoreLabel = (if (AppLanguage.swedish) "${player?.name}: $score kast på hål ${round.hole + 1}, ${scoreName(score, par)}" else "${player?.name}: $score strokes on hole ${round.hole + 1}, ${scoreName(score, par)}")
+                val minus = (if (AppLanguage.swedish) "Färre kast för ${player?.name}" else "Fewer strokes for ${player?.name}"); val plus = (if (AppLanguage.swedish) "Fler kast för ${player?.name}" else "More strokes for ${player?.name}")
                 Column(Modifier.reorderItem(reorder, id, name(id)).panel()) {
                 if (big || stacked) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp,
                     top = if (big) 14.dp else if (fourPlayers) 6.dp else 8.dp,
@@ -202,15 +202,15 @@ import androidx.compose.ui.unit.Dp
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             if (interactive) PlayerChoice(null, round.players.size, round, players, store, { createAt(round.players.size) })
-                            else Text("+ Add player", Modifier.heightIn(min = 48.dp), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                            else Text(uiText("+ Add player", "+ Lägg till spelare"), Modifier.heightIn(min = 48.dp), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        if (round.adding) QuietAction("Done") { store.round { it.doneAdding() } }
-                        else if (round.players.isNotEmpty()) QuietAction("Clear players") { undoPlayers = round.players; store.round { it.copy(players = emptyList(), scores = emptyMap()) } }
+                        if (round.adding) QuietAction(uiText("Done", "Klar")) { store.round { it.doneAdding() } }
+                        else if (round.players.isNotEmpty()) QuietAction(uiText("Clear players", "Rensa spelarlistan")) { undoPlayers = round.players; store.round { it.copy(players = emptyList(), scores = emptyMap()) } }
                     }
-                    if (round.adding) Text("Swap a name to fix it; the scores stay with the spot. New players start on par for the holes already played.",
+                    if (round.adding) Text(uiText("Swap a name to fix it; the scores stay with the spot. New players start on par for the holes already played.", "Byt namn för att rätta till spelarlistan. Resultaten stannar på samma plats. Nya spelare får par på redan spelade hål."),
                         Modifier.padding(top = 8.dp, start = 6.dp), fontSize = 15.sp, color = Quiet, lineHeight = 21.sp)
-                    if (round.players.isEmpty()) Text("Choose who’s playing.", Modifier.padding(top = 10.dp, start = 6.dp), fontSize = 17.sp, color = Quiet)
-                    if (undoPlayers != null && round.players.isEmpty()) QuietAction("Undo clear") {
+                    if (round.players.isEmpty()) Text(uiText("Choose who’s playing.", "Välj vilka som spelar."), Modifier.padding(top = 10.dp, start = 6.dp), fontSize = 17.sp, color = Quiet)
+                    if (undoPlayers != null && round.players.isEmpty()) QuietAction(uiText("Undo clear", "Ångra rensning")) {
                         val ids = undoPlayers!!; store.round { it.copy(players = ids) }; undoPlayers = null
                     }
                 }
@@ -218,8 +218,8 @@ import androidx.compose.ui.unit.Dp
         }
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (round.hole > 0) Tool(Mark.Back, "Previous hole", Modifier.size(64.dp), outlined = true) { navigate { it.previous() } }
-            Action(if (canFinish) "Finish round" else if (last) "Next unplayed hole" else "Next hole", Modifier.weight(1f), round.players.isNotEmpty(),
+            if (round.hole > 0) Tool(Mark.Back, uiText("Previous hole", "Föregående hål"), Modifier.size(64.dp), outlined = true) { navigate { it.previous() } }
+            Action(if (canFinish) uiText("Finish round", "Slutför rundan") else if (last) uiText("Next unplayed hole", "Nästa ospelade hål") else uiText("Next hole", "Nästa hål"), Modifier.weight(1f), round.players.isNotEmpty(),
                 mark = if (canFinish) Mark.Basket else null, disc = !canFinish, trailing = if (last) null else "${round.hole + 2}") {
                 if (canFinish) { val id = round.id; store.finish(); if (store.error == null) finished(id) } else forward()
             }
@@ -249,12 +249,12 @@ import androidx.compose.ui.unit.Dp
 @Composable private fun ScoreHistoryDot(round: Round, player: String, name: String, hole: Int, interactive: Boolean, width: Dp, go: (Int) -> Unit) {
     val score = round.score(player, hole)
     val par = round.course.pars[hole]
-    val description = "$name: hole ${hole + 1}, $score strokes, ${scoreName(score, par)}"
+    val description = (if (AppLanguage.swedish) "$name: hål ${hole + 1}, $score kast, ${scoreName(score, par)}" else "$name: hole ${hole + 1}, $score strokes, ${scoreName(score, par)}")
     TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text("Hole ${hole + 1}: $score · ${scoreName(score, par)}") } },
+        tooltip = { PlainTooltip { Text((if (AppLanguage.swedish) "Hål ${hole + 1}: $score · ${scoreName(score, par)}" else "Hole ${hole + 1}: $score · ${scoreName(score, par)}")) } },
         state = rememberTooltipState(), enableUserInput = interactive) {
         Box(Modifier.width(width).fillMaxHeight()
-            .clickable(enabled = interactive, role = Role.Button, onClickLabel = "Go to hole ${hole + 1}") { go(hole) }
+            .clickable(enabled = interactive, role = Role.Button, onClickLabel = (if (AppLanguage.swedish) "Gå till hål ${hole + 1}" else "Go to hole ${hole + 1}")) { go(hole) }
             .semantics { contentDescription = description; selected = hole == round.hole }, contentAlignment = Alignment.Center) {
             Box(Modifier.size((width * .72f).coerceAtMost(6.dp)).clip(CircleShape)
                 .background(scoreColor(score, par)).border(.5.dp, Hairline, CircleShape))
@@ -276,36 +276,36 @@ import androidx.compose.ui.unit.Dp
     }
     Box(modifier) {
         if (player != null && renaming) Row(verticalAlignment = Alignment.CenterVertically) {
-            Field(player.name, { name -> store.change { b -> b.copy(players = b.players.map { if (it.id == player.id) it.copy(name = name) else it }) } }, "Player name", Modifier.weight(1f).focusRequester(focus),
+            Field(player.name, { name -> store.change { b -> b.copy(players = b.players.map { if (it.id == player.id) it.copy(name = name) else it }) } }, uiText("Player name", "Spelarens namn"), Modifier.weight(1f).focusRequester(focus),
                 options = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { done() }))
-            if (!compact) QuietAction("Done", enabled = player.name.isNotBlank(), action = ::done)
+            if (!compact) QuietAction(uiText("Done", "Klar"), enabled = player.name.isNotBlank(), action = ::done)
         }
-        else Row(Modifier.clip(Soft).clickable(onClickLabel = player?.let { "Change ${it.name}" }) { if (player == null && choices.isEmpty()) create() else menu = true }.heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (player == null) DiscButton(Mark.Plus, "Add player", Modifier.padding(end = 12.dp), size = 44.dp) { if (choices.isEmpty()) create() else menu = true }
-            Text(player?.name ?: "+ Add player", Modifier.weight(1f, fill = false), fontSize = if (player == null) 19.sp else if (compact) 21.sp else 26.sp,
+        else Row(Modifier.clip(Soft).clickable(onClickLabel = player?.let { (if (AppLanguage.swedish) "Byt ${it.name}" else "Change ${it.name}") }) { if (player == null && choices.isEmpty()) create() else menu = true }.heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (player == null) DiscButton(Mark.Plus, uiText("Add player", "Lägg till spelare"), Modifier.padding(end = 12.dp), size = 44.dp) { if (choices.isEmpty()) create() else menu = true }
+            Text(player?.name ?: uiText("+ Add player", "+ Lägg till spelare"), Modifier.weight(1f, fill = false), fontSize = if (player == null) 19.sp else if (compact) 21.sp else 26.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             // In the tight one-row layout the name itself opens the menu, leaving room for the name.
-            if ((player != null && chevron) || (player == null && choices.isNotEmpty())) Tool(Mark.Chevron, if (player == null) "Choose a player" else "Change ${player.name}") { menu = true }
+            if ((player != null && chevron) || (player == null && choices.isNotEmpty())) Tool(Mark.Chevron, if (player == null) uiText("Choose a player", "Välj spelare") else (if (AppLanguage.swedish) "Byt ${player.name}" else "Change ${player.name}")) { menu = true }
         }
         DropdownMenu(menu, { menu = false }, shape = Soft, containerColor = Plate) {
             choices.forEach { p ->
                 val current = p.id == player?.id
                 // The current player carries a pen: rename them (same player, scores and history; just a clearer name).
                 val playing = !current && p.id in round.players
-                MenuItem(p.name.ifBlank { "Unnamed player" }, trailing = when {
-                    current -> { { Tool(Mark.Pen, "Rename ${p.name}") { menu = false; renaming = true } } }
-                    playing -> { { Text("Swap", fontSize = 15.sp, color = Quiet, fontWeight = FontWeight.SemiBold) } }
+                MenuItem(p.name.ifBlank { uiText("Unnamed player", "Namnlös spelare") }, trailing = when {
+                    current -> { { Tool(Mark.Pen, (if (AppLanguage.swedish) "Byt namn på ${p.name}" else "Rename ${p.name}")) { menu = false; renaming = true } } }
+                    playing -> { { Text(uiText("Swap", "Byt"), fontSize = 15.sp, color = Quiet, fontWeight = FontWeight.SemiBold) } }
                     else -> null
                 }) { if (!current) store.round { it.replacePlayer(index, p.id) }; menu = false }
             }
             // Actions, not names: set apart below the players.
             if (choices.isNotEmpty()) Rule()
-            DropdownMenuItem(text = { Text("+ New player", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+            DropdownMenuItem(text = { Text(uiText("+ New player", "+ Ny spelare"), fontSize = 18.sp, fontWeight = FontWeight.Bold) },
                 onClick = { menu = false; create() }, modifier = Modifier.heightIn(min = 52.dp))
-            if (player != null) DropdownMenuItem(text = { Text("Delete", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Danger) },
+            if (player != null) DropdownMenuItem(text = { Text(uiText("Delete", "Ta bort"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Danger) },
                 leadingIcon = { Glyph(Mark.Trash, Danger, Modifier.size(22.dp)) },
                 onClick = { menu = false; store.round { it.replacePlayer(index, null) } },
-                modifier = Modifier.heightIn(min = 52.dp).semantics { contentDescription = "Remove ${player.name}" })
+                modifier = Modifier.heightIn(min = 52.dp).semantics { contentDescription = (if (AppLanguage.swedish) "Ta bort ${player.name}" else "Remove ${player.name}") })
         }
     }
 }

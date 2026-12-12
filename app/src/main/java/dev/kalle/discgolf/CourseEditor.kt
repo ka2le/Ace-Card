@@ -83,11 +83,11 @@ private const val CourseInstructions = """Read the attached disc golf course sco
             preparing = true; importError = null; importProblem = "photo"
             try {
                 val available = if (replace) 4 else 4 - store.book.importImages.size
-                require(available > 0 && uris.size <= available) { "Use up to four course images. Remove an image before adding more." }
+                require(available > 0 && uris.size <= available) { uiText("Use up to four course images. Remove an image before adding more.", "Du kan använda högst fyra banbilder. Ta bort en bild innan du lägger till fler.") }
                 val images = withContext(Dispatchers.IO) { uris.map { uri -> prepareImage(context, uri) } }
                 store.change { it.copy(importImages = (if (replace) emptyList() else it.importImages) + images) }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { importError = e.message ?: "Could not open the image. Select it again." }
+            catch (e: Exception) { importError = e.message ?: uiText("Could not open the image. Select it again.", "Det gick inte att öppna bilden. Välj den igen.") }
             finally { preparing = false }
         }
     }
@@ -100,8 +100,8 @@ private const val CourseInstructions = """Read the attached disc golf course sco
             try {
                 val images = withContext(Dispatchers.IO) { store.book.importImages.map { path ->
                     val f = File(context.filesDir, "course-images/$path")
-                    require(f.length() <= 20 * 1024 * 1024) { "A course image is too large. Remove it and choose a smaller photo." }
-                    require(f.exists()) { "A course image is missing. Remove it and select the photo again." }
+                    require(f.length() <= 20 * 1024 * 1024) { uiText("A course image is too large. Remove it and choose a smaller photo.", "En banbild är för stor. Ta bort den och välj ett mindre foto.") }
+                    require(f.exists()) { uiText("A course image is missing. Remove it and select the photo again.", "En banbild saknas. Ta bort den och välj fotot igen.") }
                     "data:image/jpeg;base64," + Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
                 } }
                 val before = store.book.draft ?: return@launch
@@ -111,36 +111,36 @@ private const val CourseInstructions = """Read the attached disc golf course sco
                             val result = importedCourse(raw, before)
                             // Preserve edits if the user left this draft while a response was arriving.
                             if (store.book.draft == before) { undoImport = store.book.draft; store.draft(result); imported = true }
-                            else { importProblem = "output"; importError = "The draft changed while Codex was reading. Your edits were kept. Read the course again to replace them." }
-                        } catch (e: Exception) { importProblem = "output"; importError = "The model returned an unreadable layout. Your draft was kept. ${e.message.orEmpty().take(300)}" }
-                    }, onFailure = { problem -> importProblem = if (problem.connection) "connection" else "output"; importError = problem.message }, instructions = CourseInstructions)
-                if (!started) { importProblem = "connection"; importError = "Codex is busy or unavailable. Check the connection below, then try again." }
+                            else { importProblem = "output"; importError = uiText("The draft changed while Codex was reading. Your edits were kept. Read the course again to replace them.", "Utkastet ändrades medan Codex läste banan. Dina ändringar finns kvar. Läs av banan igen för att ersätta dem.") }
+                        } catch (e: Exception) { importProblem = "output"; importError = (if (AppLanguage.swedish) "Det gick inte att läsa slingan från modellens svar. Utkastet finns kvar. ${e.message.orEmpty().take(300)}" else "The model returned an unreadable layout. Your draft was kept. ${e.message.orEmpty().take(300)}") }
+                    }, onFailure = { problem -> importProblem = if (problem.connection) "connection" else "output"; importError = retainedMessage(problem.message) }, instructions = CourseInstructions)
+                if (!started) { importProblem = "connection"; importError = uiText("Codex is busy or unavailable. Check the connection below, then try again.", "Codex är upptaget eller otillgängligt. Kontrollera anslutningen nedan och försök igen.") }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { importError = e.message ?: "Could not read the course images." }
+            catch (e: Exception) { importError = e.message ?: uiText("Could not read the course images.", "Det gick inte att läsa banbilderna.") }
             finally { preparing = false }
         }
     }
     DisposableEffect(Unit) { onDispose { if (cloud.state.value.busy) cloud.stop() } }
-    PageHeader(if (book.courses.any { it.id == draft.id }) "Course layout" else "Add course", back) {
+    PageHeader(if (book.courses.any { it.id == draft.id }) uiText("Course layout", "Banslinga") else uiText("Add course", "Lägg till bana"), back) {
         if (delete != null) Box {
-            Tool(Mark.Settings, "Course settings") { menu = true }
+            Tool(Mark.Settings, uiText("Course settings", "Baninställningar")) { menu = true }
             DropdownMenu(menu, { menu = false }, shape = Soft, containerColor = Plate) {
-                MenuItem("Delete course", danger = true) { menu = false; confirmDelete = true }
+                MenuItem(uiText("Delete course", "Ta bort bana"), danger = true) { menu = false; confirmDelete = true }
             }
         }
     }
-    if (confirmDelete && delete != null) Confirm("Delete ${draft.name.ifBlank { "this course" }}?", "Played rounds keep their scorecards and this layout.", "Delete",
+    if (confirmDelete && delete != null) Confirm((if (AppLanguage.swedish) "Ta bort ${draft.name.ifBlank { "den här banan" }}?" else "Delete ${draft.name.ifBlank { "this course" }}?"), uiText("Played rounds keep their scorecards and this layout.", "Spelade rundor behåller sina scorekort och den här slingan."), uiText("Delete", "Ta bort"),
         { confirmDelete = false }) { confirmDelete = false; delete() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            Field(draft.name, { value -> change { it.copy(name = value) } }, "Course name", Modifier.fillMaxWidth().focusRequester(nameFocus), size = 28,
+            Field(draft.name, { value -> change { it.copy(name = value) } }, uiText("Course name", "Banans namn"), Modifier.fillMaxWidth().focusRequester(nameFocus), size = 28,
                 options = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next), actions = KeyboardActions(onNext = { layoutFocus.requestFocus() }))
-            Field(draft.layout, { value -> change { it.copy(layout = value) } }, "Layout name", Modifier.fillMaxWidth().focusRequester(layoutFocus),
+            Field(draft.displayLayout, { value -> change { it.copy(layout = value) } }, uiText("Layout name", "Slingans namn"), Modifier.fillMaxWidth().focusRequester(layoutFocus),
                 actions = KeyboardActions(onDone = { focusManager.clearFocus() }))
             if (draft.availableLayouts.size > 1) LayoutPicker(draft, { id ->
                 if (courseProblem == null && draft.name.isNotBlank()) change { it.selectingLayout(id) }
             }, Modifier.fillMaxWidth().padding(top = 8.dp))
-            QuietAction("Add layout", enabled = courseProblem == null && draft.name.isNotBlank() && !busy) {
+            QuietAction(uiText("Add layout", "Lägg till slinga"), enabled = courseProblem == null && draft.name.isNotBlank() && !busy) {
                 change { it.addingLayout() }
                 layoutFocus.requestFocus()
             }
@@ -148,31 +148,31 @@ private const val CourseInstructions = """Read the attached disc golf course sco
         item {
             Column(Modifier.fillMaxWidth().panel().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("From a course photo", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    if (book.importImages.size < 4) QuietAction("Add images", enabled = !busy) { picker.launch(arrayOf("image/*")) }
+                    Text(uiText("From a course photo", "Från ett banfoto"), Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    if (book.importImages.size < 4) QuietAction(uiText("Add images", "Lägg till bilder"), enabled = !busy) { picker.launch(arrayOf("image/*")) }
                 }
                 if (book.importImages.isNotEmpty()) {
                     book.importImages.forEachIndexed { i, path ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             val bitmap = remember(path) { BitmapFactory.decodeFile(File(context.filesDir, "course-images/$path").path, BitmapFactory.Options().apply { inSampleSize = 8 }) }
-                            if (bitmap != null) Image(bitmap.asImageBitmap(), "Course image ${i + 1}", Modifier.padding(4.dp).size(56.dp).clip(Soft), contentScale = ContentScale.Crop)
-                            Text("Image ${i + 1}", Modifier.weight(1f), fontSize = 16.sp)
-                            Tool(Mark.Close, "Remove image ${i + 1}") { store.change { it.copy(importImages = it.importImages.filterNot { name -> name == path }) } }
+                            if (bitmap != null) Image(bitmap.asImageBitmap(), (if (AppLanguage.swedish) "Banbild ${i + 1}" else "Course image ${i + 1}"), Modifier.padding(4.dp).size(56.dp).clip(Soft), contentScale = ContentScale.Crop)
+                            Text((if (AppLanguage.swedish) "Bild ${i + 1}" else "Image ${i + 1}"), Modifier.weight(1f), fontSize = 16.sp)
+                            Tool(Mark.Close, (if (AppLanguage.swedish) "Ta bort bild ${i + 1}" else "Remove image ${i + 1}")) { store.change { it.copy(importImages = it.importImages.filterNot { name -> name == path }) } }
                         }
                     }
-                    Field(book.importNote, { value -> store.change { it.copy(importNote = value) } }, "Optional note, e.g. blue tees", Modifier.fillMaxWidth(), singleLine = false)
-                    if (!state.modelReady && !showCodex) QuietAction("Connect Codex") { showCodex = true }
-                    if (state.modelReady) Action(if (preparing) "Preparing images…" else if (state.busy) "Reading course…" else "Read course", Modifier.fillMaxWidth().padding(top = 10.dp), enabled = !busy, action = ::readImages)
-                    if (state.busy) QuietAction("Stop reading", action = cloud::stop)
+                    Field(book.importNote, { value -> store.change { it.copy(importNote = value) } }, uiText("Optional note, e.g. blue tees", "Valfri anteckning, t.ex. blå utkastplatser"), Modifier.fillMaxWidth(), singleLine = false)
+                    if (!state.modelReady && !showCodex) QuietAction(uiText("Connect Codex", "Anslut Codex")) { showCodex = true }
+                    if (state.modelReady) Action(if (preparing) uiText("Preparing images…", "Förbereder bilder…") else if (state.busy) uiText("Reading course…", "Läser av banan…") else uiText("Read course", "Läs av bana"), Modifier.fillMaxWidth().padding(top = 10.dp), enabled = !busy, action = ::readImages)
+                    if (state.busy) QuietAction(uiText("Stop reading", "Avbryt läsningen"), action = cloud::stop)
                     if (imported) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Course read. Check the pars below.", Modifier.weight(1f), fontSize = 15.sp)
-                        if (undoImport != null) QuietAction("Undo") { store.draft(undoImport!!); undoImport = null; imported = false }
+                        Text(uiText("Course read. Check the pars below.", "Banan har lästs in. Kontrollera parvärdena nedan."), Modifier.weight(1f), fontSize = 15.sp)
+                        if (undoImport != null) QuietAction(uiText("Undo", "Ångra")) { store.draft(undoImport!!); undoImport = null; imported = false }
                     }
                 }
                 importError?.let { message ->
                     when (importProblem) {
-                        "connection" -> Notice("Connection: $message", "Connection") { showCodex = true }
-                        "photo" -> Notice("Course photos: $message", "Replace photos") { replacePhotos = true; picker.launch(arrayOf("image/*")) }
+                        "connection" -> Notice((if (AppLanguage.swedish) "Anslutning: $message" else "Connection: $message"), uiText("Connection", "Anslutning")) { showCodex = true }
+                        "photo" -> Notice((if (AppLanguage.swedish) "Banfoton: $message" else "Course photos: $message"), uiText("Replace photos", "Byt foton")) { replacePhotos = true; picker.launch(arrayOf("image/*")) }
                         else -> Notice(message)
                     }
                 }
@@ -183,12 +183,12 @@ private const val CourseInstructions = """Read the attached disc golf course sco
             Column(Modifier.fillMaxWidth().panel().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Glyph(Mark.Pin, if (draft.point == null) Quiet else Ink, Modifier.size(20.dp))
-                    Text(draft.point?.let { String.format(Locale.US, "%.5f, %.5f", it.lat, it.lon) } ?: "Course location", Modifier.padding(start = 10.dp),
+                    Text(draft.point?.let { String.format(AppLanguage.locale, uiText("%.5f, %.5f", "%.5f  %.5f"), it.lat, it.lon) } ?: uiText("Course location", "Banans plats"), Modifier.padding(start = 10.dp),
                         fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (draft.point == null) Quiet else Ink, style = if (draft.point == null) LocalTextStyle.current else Figures)
                 }
                 Row(Modifier.offset(x = (-12).dp)) {
-                    QuietAction(if (locating) "Finding GPS…" else "Use current location", enabled = !locating, action = current)
-                    QuietAction("Pick on map") { map = true }
+                    QuietAction(if (locating) uiText("Finding GPS…", "Söker GPS-signal…") else uiText("Use current location", "Använd aktuell position"), enabled = !locating, action = current)
+                    QuietAction(uiText("Pick on map", "Välj på kartan")) { map = true }
                 }
                 if (locationError != null) Notice(locationError.message, locationError.action, recoverLocation)
             }
@@ -197,25 +197,25 @@ private const val CourseInstructions = """Read the attached disc golf course sco
             fun resize(count: Int) { change { c -> c.copy(pars = List(count) { i -> c.pars.getOrElse(i) { 3 } }) }; holesMenu = false }
             Column {
                 if (!draft.parsVerified) {
-                    Text("These pars have not been verified. Each hole starts at par 3; check and adjust them before playing.", fontSize = 16.sp)
+                    Text(uiText("These pars have not been verified. Each hole starts at par 3; check and adjust them before playing.", "Parvärdena har inte kontrollerats. Alla hål börjar med par 3. Kontrollera och justera värdena före spel."), fontSize = 16.sp)
                 }
-                if (draft.source.isNotBlank()) QuietAction("Course source & map") {
+                if (draft.source.isNotBlank()) QuietAction(uiText("Course source & map", "Baninformation och karta")) {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(draft.source)))
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Holes", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (draft.parsVerified) "Par ${draft.par}" else "Draft par ${draft.par}", fontSize = 18.sp, fontWeight = FontWeight.Bold, style = Figures)
+                    Text(uiText("Holes", "Hål"), Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (draft.parsVerified) "Par ${draft.par}" else (if (AppLanguage.swedish) "Preliminärt par ${draft.par}" else "Draft par ${draft.par}"), fontSize = 18.sp, fontWeight = FontWeight.Bold, style = Figures)
                 }
                 // ReadWings-style pill segments; Other opens the remaining counts.
                 val counts = listOf(9, 18, 27, 0)
                 val chosen = if (draft.pars.size in listOf(9, 18, 27)) draft.pars.size else 0
                 Box {
                     Segments(counts, chosen, Modifier.fillMaxWidth(), height = 48.dp, role = Role.RadioButton,
-                        label = { if (it != 0) "$it" else if (chosen == 0) "${draft.pars.size} ▾" else "Other ▾" },
-                        description = { if (it == 0) "Other hole count" else "$it holes" }) { count -> if (count == 0) holesMenu = true else resize(count) }
+                        label = { if (it != 0) "$it" else if (chosen == 0) "${draft.pars.size} ▾" else uiText("Other ▾", "Annat ▾") },
+                        description = { if (it == 0) uiText("Other hole count", "Annat antal hål") else (if (AppLanguage.swedish) "$it hål" else "$it holes") }) { count -> if (count == 0) holesMenu = true else resize(count) }
                     Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.25f)) {
                         DropdownMenu(holesMenu, { holesMenu = false }, shape = Soft, containerColor = Plate) {
-                            (1..36).filter { it !in listOf(9, 18, 27) }.forEach { n -> MenuItem("$n holes") { resize(n) } }
+                            (1..36).filter { it !in listOf(9, 18, 27) }.forEach { n -> MenuItem((if (AppLanguage.swedish) "$n hål" else "$n holes")) { resize(n) } }
                         }
                     }
                 }
@@ -240,7 +240,7 @@ private const val CourseInstructions = """Read the attached disc golf course sco
                                 repeat(perRow - row.size) { Box(Modifier.width(1.dp).height(176.dp).background(Line)); Spacer(Modifier.weight(1f)) }
                             }
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 2.dp), verticalAlignment = Alignment.Bottom) {
-                                Label("Holes ${row.first() + 1}–${row.last() + 1}", Modifier.weight(1f), color = Quiet)
+                                Label((if (AppLanguage.swedish) "Hål ${row.first() + 1}–${row.last() + 1}" else "Holes ${row.first() + 1}–${row.last() + 1}"), Modifier.weight(1f), color = Quiet)
                                 Label("Par", Modifier.padding(end = 6.dp, bottom = 2.dp), color = Quiet)
                                 Text("${row.sumOf { draft.pars[it] }}", fontSize = 20.sp, fontWeight = FontWeight.Bold, style = Figures)
                             }
@@ -250,8 +250,8 @@ private const val CourseInstructions = """Read the attached disc golf course sco
             }
         }
         item {
-            if (draft.name.isBlank()) Text("Enter a course name to add it.", color = Quiet, fontSize = 15.sp)
-            Action(if (!draft.parsVerified) "Use these pars" else if (book.courses.any { it.id == draft.id }) "Done" else "Add course",
+            if (draft.name.isBlank()) Text(uiText("Enter a course name to add it.", "Ange ett namn för att lägga till banan."), color = Quiet, fontSize = 15.sp)
+            Action(if (!draft.parsVerified) uiText("Use these pars", "Använd dessa parvärden") else if (book.courses.any { it.id == draft.id }) uiText("Done", "Klar") else uiText("Add course", "Lägg till bana"),
                 Modifier.fillMaxWidth().padding(top = 4.dp), draft.name.isNotBlank() && !busy && courseProblem == null) {
                 if (!draft.parsVerified) change { it.copy(parsVerified = true) }
                 if (store.error == null) save()
@@ -264,9 +264,9 @@ private const val CourseInstructions = """Read the attached disc golf course sco
 private fun prepareImage(context: android.content.Context, uri: Uri): String {
     val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
         val output = ByteArrayOutputStream(); val chunk = ByteArray(8192)
-        while (true) { val n = input.read(chunk); if (n < 0) break; require(output.size() + n <= 20 * 1024 * 1024) { "This image is too large. Choose one smaller than 20 MB." }; output.write(chunk, 0, n) }
+        while (true) { val n = input.read(chunk); if (n < 0) break; require(output.size() + n <= 20 * 1024 * 1024) { uiText("This image is too large. Choose one smaller than 20 MB.", "Bilden är för stor. Välj en bild under 20 MB.") }; output.write(chunk, 0, n) }
         output.toByteArray()
-    } ?: error("This image could not be opened. Select it again.")
+    } ?: error(uiText("This image could not be opened. Select it again.", "Det gick inte att öppna bilden. Välj den igen."))
     val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { decoder, info, _ ->
         val scale = minOf(1.0, 2200.0 / maxOf(info.size.width, info.size.height))
         decoder.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
@@ -284,9 +284,9 @@ private fun prepareImage(context: android.content.Context, uri: Uri): String {
         Box(Modifier.fillMaxWidth().height(26.dp).background(holeColor(index)), contentAlignment = Alignment.Center) {
             Text("${index + 1}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = Figures)
         }
-        ParKey(Mark.Plus, "Raise par for hole ${index + 1}", par < 9) { change(1) }
+        ParKey(Mark.Plus, (if (AppLanguage.swedish) "Höj par för hål ${index + 1}" else "Raise par for hole ${index + 1}"), par < 9) { change(1) }
         Text("$par", Modifier.height(44.dp).wrapContentHeight(), fontSize = 30.sp, fontWeight = FontWeight.Bold, style = Figures)
-        ParKey(Mark.Minus, "Lower par for hole ${index + 1}", par > 1) { change(-1) }
+        ParKey(Mark.Minus, (if (AppLanguage.swedish) "Sänk par för hål ${index + 1}" else "Lower par for hole ${index + 1}"), par > 1) { change(-1) }
     }
 }
 @Composable private fun ParKey(mark: Mark, label: String, enabled: Boolean, action: () -> Unit) {

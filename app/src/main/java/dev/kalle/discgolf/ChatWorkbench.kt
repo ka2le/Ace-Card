@@ -18,7 +18,7 @@ import kotlin.coroutines.resumeWithException
 
 internal data class CourseReadFailure(val message: String, val connection: Boolean)
 internal fun courseReadFailure(error: Exception, detail: String) = CourseReadFailure(
-    if (error is ChatFailure && error.status in 200..299) "The model returned an unusable response. Your draft was kept. $detail" else detail,
+    if (error is ChatFailure && error.status in 200..299) (if (AppLanguage.swedish) "Modellen gav ett svar som inte gick att använda. Utkastet finns kvar. $detail" else "The model returned an unusable response. Your draft was kept. $detail") else detail,
     !(error is ChatFailure && error.status in 200..299) && error !is org.json.JSONException
 )
 
@@ -76,7 +76,7 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
         return when(t) {
             is ChatFailure -> if (t.param in listOf("reasoning", "reasoning.effort") &&
                 t.code in listOf("unsupported_value", "unsupported_parameter", "invalid_parameter", "invalid_value"))
-                "Thinking off is unavailable for ${state.value.model} · choose a compatible model"
+                (if (AppLanguage.swedish) "Det går inte att stänga av resonemang för ${state.value.model}. Välj en kompatibel modell." else "Thinking off is unavailable for ${state.value.model} · choose a compatible model")
                 else t.message.orEmpty()
             is java.net.SocketTimeoutException -> "Connection timed out; try again"
             is java.net.UnknownHostException -> "DNS lookup failed; check the connection and try again"
@@ -96,7 +96,7 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
         catch(t: CancellationException) { throw t }
         catch(t: Throwable) {
             failure(t)
-            state.value=state.value.copy(error="$name · ${state.value.error}")
+            state.value=state.value.copy(error="${retainedMessage(name)} · ${retainedMessage(state.value.error)}")
             throw LoginStepFailure()
         }
     }
@@ -113,8 +113,8 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
         })
     }
     private fun json(response: Response): JSONObject {
-        val source=response.body?.source() ?: error("Empty response")
-        require(!source.request(1048577)) { "Response too large" }
+        val source=response.body?.source() ?: error(uiText("Empty response", "Tomt svar"))
+        require(!source.request(1048577)) { uiText("Response too large", "Svaret är för stort") }
         val content=source.readUtf8()
         val parsed=runCatching { JSONObject(content) }.getOrElse { JSONObject() }
         if(!response.isSuccessful) {
@@ -127,10 +127,10 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
     private suspend fun form(url: String, values: Map<String,String>): JSONObject = request(Request.Builder().url(url)
         .post(FormBody.Builder().apply { values.forEach { (k,v)->add(k,v) } }.build()).build(),::json)
     private suspend fun discovery(): JSONObject = get("${ChatProtocol.ISSUER}/.well-known/openid-configuration").also {
-        require(it.getString("issuer")==ChatProtocol.ISSUER) { "Invalid identity provider" }
+        require(it.getString("issuer")==ChatProtocol.ISSUER) { uiText("Invalid identity provider", "Ogiltig identitetsleverantör") }
         listOf("jwks_uri","revocation_endpoint").forEach { field ->
             val url=it.getString(field).toHttpUrl()
-            require(url.scheme=="https" && url.host=="auth.openai.com" && url.port==443 && url.username.isEmpty() && url.password.isEmpty()) { "Invalid identity endpoint" }
+            require(url.scheme=="https" && url.host=="auth.openai.com" && url.port==443 && url.username.isEmpty() && url.password.isEmpty()) { uiText("Invalid identity endpoint", "Ogiltig adress för identitetstjänsten") }
         }
     }
     private suspend fun identity(token: String, client: String, nonce: String?, subject: String?=null): JSONObject {
@@ -138,8 +138,8 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
         return ChatProtocol.validateIdentity(token,get(discovery.getString("jwks_uri")),client,nonce,subject)
     }
     private fun updateTokens(a: JSONObject,tokens: JSONObject) {
-        require(tokens.getString("token_type").equals("Bearer",true)) { "Unsupported token type" }
-        require(tokens.getString("access_token").isNotBlank()) { "Missing access token" }
+        require(tokens.getString("token_type").equals("Bearer",true)) { uiText("Unsupported token type", "Tokentypen stöds inte") }
+        require(tokens.getString("access_token").isNotBlank()) { uiText("Missing access token", "Åtkomsttoken saknas") }
         a.put("access_token",tokens.getString("access_token"))
         if(tokens.has("refresh_token")) a.put("refresh_token",tokens.getString("refresh_token"))
         if(tokens.has("id_token")) a.put("id_token",tokens.getString("id_token"))
@@ -148,11 +148,11 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
         a.put("earliest_refresh_at",tokens.optLong("earliest_refresh_at",0))
     }
     private suspend fun access(): String {
-        val a=account() ?: error("Continue with ChatGPT first")
-        check(permitted(a)) { "ChatGPT plan permission needed; continue with ChatGPT" }
-        check(a.optString("access_token").isNotBlank()) { "Continue with ChatGPT again" }
+        val a=account() ?: error(uiText("Continue with ChatGPT first", "Fortsätt med ChatGPT först"))
+        check(permitted(a)) { uiText("ChatGPT plan permission needed; continue with ChatGPT", "Behörighet för ChatGPT-abonnemanget krävs. Fortsätt med ChatGPT.") }
+        check(a.optString("access_token").isNotBlank()) { uiText("Continue with ChatGPT again", "Fortsätt med ChatGPT igen") }
         if(a.optLong("expires_at") < System.currentTimeMillis()+60000) {
-            check(a.optString("refresh_token").isNotBlank()) { "Continue with ChatGPT again" }
+            check(a.optString("refresh_token").isNotBlank()) { uiText("Continue with ChatGPT again", "Fortsätt med ChatGPT igen") }
             try {
                 val tokens=form("${ChatProtocol.ISSUER}/api/accounts/oauth/token",mapOf("grant_type" to "refresh_token","client_id" to a.getString("client_id"),"refresh_token" to a.getString("refresh_token"),"resource" to ChatProtocol.RESOURCE))
                 if(tokens.has("id_token")) identity(tokens.getString("id_token"),a.getString("client_id"),null,a.getString("subject"))
@@ -164,7 +164,7 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
                 throw t
             }
         }
-        check(permitted(a)) { "ChatGPT plan usage is not enabled" }
+        check(permitted(a)) { uiText("ChatGPT plan usage is not enabled", "Åtkomst via ChatGPT-abonnemanget är inte aktiverad") }
         return a.getString("access_token")
     }
     private fun clearTokens(a: JSONObject) { listOf("access_token","refresh_token","id_token","expires_at","scope").forEach(a::remove) }
@@ -242,7 +242,7 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
                 val payload=ChatProtocol.request(state.value.model,listOf(ChatMessage("user",prompt, images = images)),instructions)
                 onReply(reply(payload,access(),finalOnly=true) {})
             } catch (e: CancellationException) {
-                onFailure(CourseReadFailure("Reading stopped. Your draft was kept; tap Read course to try again.", false))
+                onFailure(CourseReadFailure(uiText("Reading stopped. Your draft was kept; tap Read course to try again.", "Läsningen avbröts. Utkastet finns kvar. Tryck på Läs av bana för att försöka igen."), false))
                 throw e
             } catch (e: Exception) {
                 onFailure(courseReadFailure(e, failureMessage(e)))
@@ -256,10 +256,10 @@ class ChatWorkbench(context: Context, private val scope: CoroutineScope,
     ): String {
         val current = state.value
         check(ready && foreground && !current.busy && !current.signingIn && work?.isActive != true) {
-            "ChatGPT is busy or unavailable."
+            uiText("ChatGPT is busy or unavailable.", "ChatGPT är upptaget eller otillgängligt.")
         }
         check(current.allowed && current.active == client && current.models.any { it.slug == model }) {
-            "Choose an available ChatGPT model."
+            uiText("Choose an available ChatGPT model.", "Välj en tillgänglig ChatGPT-modell.")
         }
         val generation = epoch
         work = currentCoroutineContext().job

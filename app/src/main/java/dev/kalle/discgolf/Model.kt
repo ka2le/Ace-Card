@@ -9,7 +9,7 @@ fun newId(): String = UUID.randomUUID().toString()
 /** [removed] players leave the Players list and new rounds; past scorecards keep their name and scores. */
 data class Player(val id: String = newId(), val name: String = "", val removed: Boolean = false)
 data class Point(val lat: Double, val lon: Double) {
-    init { require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) { "Choose valid GPS coordinates" } }
+    init { require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) { uiText("Choose valid GPS coordinates", "Välj giltiga GPS-koordinater") } }
 }
 data class CourseLayout(val id: String = newId(), val name: String, val pars: List<Int>,
     val source: String = "", val parsVerified: Boolean = true) {
@@ -28,17 +28,17 @@ data class Course(val id: String = newId(), val name: String = "", val layout: S
     val currentLayout get() = CourseLayout(layoutId, layout, pars, source, parsVerified)
     fun selectingLayout(id: String): Course {
         val options = availableLayouts
-        val selected = options.firstOrNull { it.id == id } ?: error("Choose a layout for $name")
+        val selected = options.firstOrNull { it.id == id } ?: error((if (AppLanguage.swedish) "Välj en slinga för $name" else "Choose a layout for $name"))
         return copy(layoutId = selected.id, layout = selected.name, pars = selected.pars,
             source = selected.source, parsVerified = selected.parsVerified, layouts = options)
     }
     fun addingLayout(): Course {
-        val added = CourseLayout(name = "New layout", pars = List(9) { 3 }, parsVerified = false)
+        val added = CourseLayout(name = uiText("New layout", "Ny slinga"), pars = List(9) { 3 }, parsVerified = false)
         return copy(layouts = availableLayouts + added).selectingLayout(added.id)
     }
     fun checked(): Course {
-        require(name.isNotBlank()) { "Give this course a name" }
-        require(pars.size in 1..36 && pars.all { it in 1..9 }) { "Use 1–36 holes, with pars from 1 to 9" }
+        require(name.isNotBlank()) { uiText("Give this course a name", "Ge banan ett namn") }
+        require(pars.size in 1..36 && pars.all { it in 1..9 }) { uiText("Use 1–36 holes, with pars from 1 to 9", "Använd 1–36 hål med par mellan 1 och 9") }
         return copy(name = name.trim(), layout = layout.trim().ifBlank { "Standard" })
     }
 }
@@ -59,7 +59,7 @@ data class Round(val id: String = newId(), val course: Course, val players: List
     /** Whether the player in this slot can still be swapped or removed: before the first score, or while adding. */
     fun canChange(index: Int) = index in 0..players.size && (rosterOpen || adding)
     /** Open the player picker on the current hole, as before the first score. */
-    fun startingToAdd(): Round { require(finished == null) { "This round is finished" }; return copy(joinHole = hole, joining = emptyList()) }
+    fun startingToAdd(): Round { require(finished == null) { uiText("This round is finished", "Rundan är avslutad") }; return copy(joinHole = hole, joining = emptyList()) }
     fun doneAdding(): Round = copy(joinHole = null, joining = emptyList())
     fun score(player: String, at: Int = hole): Int = scores[player]?.getOrNull(at) ?: course.pars[at]
     /** Entered results in course order; skipped holes and assumed current par are excluded. */
@@ -77,7 +77,7 @@ data class Round(val id: String = newId(), val course: Course, val players: List
         return copy(scores = updated, recorded = if (players.all { updated[it]?.getOrNull(at) != null }) recorded + at else recorded)
     }
     fun commit(): Round {
-        require(players.isNotEmpty()) { "Add a player first" }
+        require(players.isNotEmpty()) { uiText("Add a player first", "Lägg till en spelare först") }
         return copy(recorded = recorded + hole, scores = scores + players.associateWith { player ->
             (scores[player] ?: List(course.pars.size) { null }).mapIndexed { i, s -> if (i == hole) score(player) else s }
         })
@@ -89,15 +89,15 @@ data class Round(val id: String = newId(), val course: Course, val players: List
     /** The next hole to return to after reaching the end with a gap in the scorecard. */
     val frontier get() = course.pars.indices.firstOrNull { it !in recorded } ?: course.pars.lastIndex
     fun canGoTo(target: Int) = target in course.pars.indices
-    fun goTo(target: Int): Round { require(canGoTo(target)) { "Choose a hole on this course" }; return copy(hole = target, joinHole = null, joining = emptyList()) }
+    fun goTo(target: Int): Round { require(canGoTo(target)) { uiText("Choose a hole on this course", "Välj ett hål på den här banan") }; return copy(hole = target, joinHole = null, joining = emptyList()) }
     fun finish(): Round {
         val done = commit()
-        require(done.recorded.size == course.pars.size) { "Record every hole before finishing" }
+        require(done.recorded.size == course.pars.size) { uiText("Record every hole before finishing", "Registrera alla hål innan du slutför rundan") }
         return done.copy(finished = System.currentTimeMillis())
     }
     /** Correct or enter a saved score; a hole becomes played when every player's score is entered. */
     fun adjusted(player: String, at: Int, delta: Int): Round {
-        require(player in players && at in course.pars.indices) { "Choose a player and hole on this scorecard" }
+        require(player in players && at in course.pars.indices) { uiText("Choose a player and hole on this scorecard", "Välj en spelare och ett hål på det här scorekortet") }
         val row = scores[player] ?: List(course.pars.size) { null }
         val updated = scores + (player to row.mapIndexed { i, s -> if (i == at) (score(player, at) + delta).coerceIn(1, 30) else s })
         val played = if (players.all { updated[it]?.getOrNull(at) != null }) recorded + at else recorded
@@ -108,14 +108,14 @@ data class Round(val id: String = newId(), val course: Course, val players: List
     fun total(player: String): Int = course.pars.indices.filter { counts(player, it) }.sumOf { score(player, it) }
     fun relative(player: String): Int = course.pars.indices.filter { counts(player, it) }.sumOf { score(player, it) - course.pars[it] }
     fun revisedCourse(revision: Course): Round {
-        require(finished == null && revision.id == course.id && revision.layoutId == course.layoutId) { "Only this round's layout can be updated" }
+        require(finished == null && revision.id == course.id && revision.layoutId == course.layoutId) { uiText("Only this round's layout can be updated", "Endast den här rundans slinga kan uppdateras") }
         val updated = revision.checked()
         val removed = course.pars.indices.firstOrNull { i -> i >= updated.pars.size && (i in recorded || scores.values.any { it.getOrNull(i) != null }) }
-        require(removed == null) { "Hole ${removed!! + 1} has recorded scores. Keep that hole or finish this round before shortening the course." }
+        require(removed == null) { (if (AppLanguage.swedish) "Det finns resultat på hål ${removed!! + 1}. Behåll hålet eller avsluta rundan innan du kortar banan." else "Hole ${removed!! + 1} has recorded scores. Keep that hole or finish this round before shortening the course.") }
         val adjusted = scores.mapValues { (_, row) ->
             List(updated.pars.size) { i -> row.getOrNull(i)?.let { value ->
                 val score = value + updated.pars[i] - course.pars[i]
-                require(score in 1..30) { "Hole ${i + 1} would have $score throws. Change its par or correct its score first." }
+                require(score in 1..30) { (if (AppLanguage.swedish) "Hål ${i + 1} skulle få $score kast. Ändra par eller rätta resultatet först." else "Hole ${i + 1} would have $score throws. Change its par or correct its score first.") }
                 score
             } }
         }
@@ -127,13 +127,13 @@ data class Round(val id: String = newId(), val course: Course, val players: List
             recorded = recorded.filter { it in updated.pars.indices }.toSet(), parChanges = changes)
     }
     fun replacePlayer(index: Int, player: String?): Round {
-        require(rosterOpen || adding) { "Players are fixed after the first score" }
+        require(rosterOpen || adding) { uiText("Players are fixed after the first score", "Det går inte att ändra spelarlistan efter första resultatet") }
         val old = players.getOrNull(index)
         if (old == player) return this
         // Choosing someone already in the round swaps the two places (throwing order); everyone keeps their own scores.
         val at = player?.let { players.indexOf(it) } ?: -1
         if (at >= 0) {
-            require(old != null) { "This player is already playing" }
+            require(old != null) { uiText("This player is already playing", "Spelaren är redan med") }
             return copy(players = players.toMutableList().apply { this[at] = old; this[index] = player!! })
         }
         val next = players.toMutableList()
@@ -166,8 +166,8 @@ fun Book.endingRound(): Book {
 val Book.roster get() = players.filterNot { it.removed }
 
 fun Book.startingRound(course: Course, stopCurrent: Boolean = false): Book {
-    require(course.parsVerified) { "Check the pars for ${course.name} before starting" }
-    require(active == null || stopCurrent) { "Stop the current round before starting another" }
+    require(course.parsVerified) { (if (AppLanguage.swedish) "Kontrollera par för ${course.name} innan du börjar" else "Check the pars for ${course.name} before starting") }
+    require(active == null || stopCurrent) { uiText("Stop the current round before starting another", "Avsluta pågående runda innan du startar en ny") }
     val book = if (active != null) endingRound() else this
     val group = book.lastPlayers.filter { id -> book.roster.any { it.id == id } }
         .ifEmpty { listOfNotNull(book.me?.takeIf { id -> book.roster.any { it.id == id } }) }
@@ -197,7 +197,7 @@ fun Book.restoringPlayer(id: String, before: Book): Book = copy(
 
 /** Delete a saved course. Played rounds keep their own copy of its layout. */
 fun Book.withoutCourse(id: String): Book {
-    require(active?.course?.id != id) { "End the round on this course before deleting it" }
+    require(active?.course?.id != id) { uiText("End the round on this course before deleting it", "Avsluta rundan på banan innan du tar bort den") }
     return copy(courses = courses.filterNot { it.id == id }, draft = draft?.takeIf { it.id != id },
         lastCourse = lastCourse.takeIf { it != id })
 }
@@ -227,7 +227,7 @@ fun <T> List<T>.moved(from: Int, to: Int): List<T> {
 fun relativeText(n: Int) = when { n == 0 -> "E"; n > 0 -> "+$n"; else -> "−${-n}" }
 fun scoreName(score: Int, par: Int): String = when {
     score == 1 -> "ace"; score - par <= -3 -> "albatross"; score - par == -2 -> "eagle"; score - par == -1 -> "birdie"
-    score == par -> "par"; score - par == 1 -> "bogey"; score - par == 2 -> "double bogey"; else -> "${relativeText(score - par)} to par" }
+    score == par -> "par"; score - par == 1 -> "bogey"; score - par == 2 -> uiText("double bogey", "dubbelbogey"); else -> (if (AppLanguage.swedish) "${relativeText(score - par)} mot par" else "${relativeText(score - par)} to par") }
 data class Stats(val rounds: Int, val average: Double?, val best: Int?, val birdies: Int, val eagles: Int, val pars: Int, val bogeys: Int)
 fun stats(player: String, rounds: List<Round>): Stats {
     val complete = rounds.filter { it.finished != null && player in it.players }
@@ -275,7 +275,7 @@ object Codec {
         .apply { b.active?.let { put("active", round(it)) }; b.lastCourse?.let { put("lastCourse", it) }; b.draft?.let { put("draft", course(it)) }; b.me?.let { put("me", it) } }.toString()
     fun decode(text: String): Book {
         val j = JSONObject(text)
-        require(j.getInt("version") == 1) { "Unsupported scorebook version" }
+        require(j.getInt("version") == 1) { uiText("Unsupported scorebook version", "Den här versionen av resultatboken stöds inte") }
         fun <T> read(key: String, transform: (JSONObject) -> T): List<T> = j.getJSONArray(key).let { a -> (0 until a.length()).map { transform(a.getJSONObject(it)) } }
         return Book(read("courses", ::course), read("players") { Player(it.getString("id"), it.getString("name"), it.optBoolean("removed")) }, read("rounds", ::round),
             j.optJSONObject("active")?.let(::round), j.optString("lastCourse").takeIf { it.isNotBlank() }, strings(j.optJSONArray("lastPlayers")),
@@ -289,12 +289,12 @@ fun importedCourse(raw: String, draft: Course): Course {
     val clean = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
     val j = JSONObject(clean)
     val name = j.optString("name").trim()
-    require(name.isNotEmpty() && name.length <= 200) { "Codex could not read the course name. Edit it or try a clearer image." }
+    require(name.isNotEmpty() && name.length <= 200) { uiText("Codex could not read the course name. Edit it or try a clearer image.", "Codex kunde inte läsa banans namn. Redigera namnet eller prova en tydligare bild.") }
     val holes = j.getJSONArray("pars")
-    require(holes.length() in 1..36) { "Codex returned an invalid number of holes. Your draft was kept." }
+    require(holes.length() in 1..36) { uiText("Codex returned an invalid number of holes. Your draft was kept.", "Codex angav ett ogiltigt antal hål. Utkastet finns kvar.") }
     val pars = (0 until holes.length()).map { i ->
         val p = holes.opt(i)
-        require(p is Number && p.toDouble() == p.toInt().toDouble() && p.toInt() in 1..9) { "Hole ${i + 1} has no readable par. Your draft was kept; edit it manually or try a clearer image." }
+        require(p is Number && p.toDouble() == p.toInt().toDouble() && p.toInt() in 1..9) { (if (AppLanguage.swedish) "Det går inte att läsa par för hål ${i + 1}. Utkastet finns kvar. Ange par manuellt eller prova en tydligare bild." else "Hole ${i + 1} has no readable par. Your draft was kept; edit it manually or try a clearer image.") }
         p.toInt()
     }
     return draft.copy(name = name, layout = j.optString("layout").take(200).ifBlank { draft.layout }, pars = pars).checked()
@@ -310,13 +310,13 @@ data class HistoryChoice(val id: String, val name: String, val detail: String, v
 fun Book.historyCourseChoices(): List<HistoryChoice> = rounds.groupBy { it.course.id }.map { (id, played) ->
     val snapshots = played.map { it.course }
     val current = courses.firstOrNull { it.id == id } ?: snapshots.last()
-    val detail = snapshots.map { it.layout }.distinct().joinToString(" · ")
-    HistoryChoice(id, current.name, detail, "${current.name} ${snapshots.joinToString { "${it.name} ${it.layout}" }}")
+    val detail = snapshots.map { it.displayLayout }.distinct().joinToString(" · ")
+    HistoryChoice(id, current.name, detail, "${current.name} ${snapshots.joinToString { "${it.name} ${it.displayLayout}" }}")
 }.sortedBy { it.name.lowercase() }
 
 fun Book.historyPlayerChoices(): List<HistoryChoice> {
     val played = rounds.flatMap { it.players }.toSet()
     return players.filter { it.id in played }.map { p ->
-        HistoryChoice(p.id, p.name.ifBlank { "Unnamed player" }, if (p.removed) "Removed player" else "")
+        HistoryChoice(p.id, p.name.ifBlank { uiText("Unnamed player", "Namnlös spelare") }, if (p.removed) uiText("Removed player", "Borttagen spelare") else "")
     }.sortedBy { it.name.lowercase() }
 }
