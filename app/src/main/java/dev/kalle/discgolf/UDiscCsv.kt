@@ -88,6 +88,7 @@ object UDiscCsv {
         val players = before.players.toMutableList()
         val added = mutableListOf<Round>()
         val knownIds = before.rounds.map { it.id }.toMutableSet()
+        before.active?.let { knownIds.add(it.id) }
         var duplicates = 0
         // New courses use their newest exported pars; older rounds retain their own snapshots.
         entries.groupBy { it.key }.values.sortedByDescending { it.first().started }.forEach { group ->

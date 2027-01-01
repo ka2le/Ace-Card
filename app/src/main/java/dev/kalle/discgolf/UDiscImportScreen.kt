@@ -65,7 +65,7 @@ import java.io.File
     Column(Modifier.fillMaxSize()) {
         PageHeader(uiText("Import UDisc CSV", "Importera UDisc-CSV"), ::close)
         val plan = review
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = Gutter, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (busy) item { Text(uiText("Reading rounds…", "Läser in rundor…")) }
             failure?.let { item { Notice(it, uiText("Choose CSV", "Välj CSV-fil"), ::choose) } }
@@ -75,7 +75,8 @@ import java.io.File
             }
             if (plan != null) {
                 item {
-                    Text(if (plan.rounds.isEmpty()) uiText("No new rounds to import", "Inga nya rundor att importera") else (if (AppLanguage.swedish) "${plan.rounds.size} ${if (plan.rounds.size == 1) "runda" else "rundor"} att lägga till" else "${plan.rounds.size} rounds to add"), style = MaterialTheme.typography.titleLarge)
+                    Text(if (plan.rounds.isEmpty()) uiText("No new rounds to import", "Inga nya rundor att importera")
+                        else roundCount(plan.rounds.size) + uiText(" to add", " att lägga till"), style = MaterialTheme.typography.titleLarge)
                     val changes = listOfNotNull(
                         plan.newCourses.size.takeIf { it > 0 }?.let { (if (AppLanguage.swedish) "$it ${if (it == 1) "ny bana" else "nya banor"}" else "$it new courses") },
                         plan.newLayouts.size.takeIf { it > 0 }?.let { (if (AppLanguage.swedish) "$it ${if (it == 1) "ny slinga" else "nya slingor"}" else "$it new layouts") },
@@ -96,12 +97,14 @@ import java.io.File
                                 plan.newLayouts.any { it.second.id == course.layoutId } -> uiText("Create layout", "Skapa slinga")
                                 else -> null
                             }
-                            if (creation != null) Text((if (AppLanguage.swedish) "$creation · ${course.pars.size} hål · par ${course.par}" else "$creation · ${course.pars.size} holes · par ${course.par}"))
+                            if (creation != null) Text("$creation · ${holeCount(course.pars.size)} · par ${course.par}")
+                            else if (rounds.any { it.course.par != course.par }) Text("Par ${course.par}")
                         }
                     }
                     items(rounds, key = { it.id }) { round ->
                         Column(Modifier.padding(start = 12.dp)) {
-                            Text("${date(round.started)}" + if (round.finished == null) uiText(" · partial round", " · avbruten runda") else "")
+                            val par = if (round.course.par != course.par) " · par ${round.course.par}" else ""
+                            Text(date(round.started) + par + if (round.finished == null) uiText(" · partial round", " · avbruten runda") else "")
                             Text(round.players.joinToString(" · ") { id ->
                                 "${plan.after.players.first { it.id == id }.name}: ${round.total(id)} (${relativeText(round.relative(id))})"
                             })
@@ -112,7 +115,7 @@ import java.io.File
                 items(plan.problems) { Text(it) }
             }
         }
-        if (plan != null && plan.rounds.isNotEmpty()) Action((if (AppLanguage.swedish) "Importera ${plan.rounds.size} ${if (plan.rounds.size == 1) "runda" else "rundor"}" else "Import ${plan.rounds.size} rounds"),
+        if (plan != null && plan.rounds.isNotEmpty()) Action(uiText("Import ", "Importera ") + roundCount(plan.rounds.size),
             Modifier.fillMaxWidth().padding(16.dp), enabled = !busy && store.error == null) {
             store.change { current ->
                 require(current == plan.before) { uiText("Scores changed during review. Choose the CSV again to refresh the import.", "Resultaten ändrades under granskningen. Välj CSV-filen igen för att uppdatera importen.") }

@@ -10,8 +10,8 @@ android {
         applicationId = "dev.kalle.discgolf"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
         testInstrumentationRunner = "dev.kalle.discgolf.RoundChecks"
     }
     buildFeatures { compose = true }

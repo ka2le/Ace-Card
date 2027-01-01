@@ -100,13 +100,16 @@ fun Book.withCourseCatalog(): Book {
         return if (missing.isEmpty()) c else c.copy(layouts = c.availableLayouts + missing)
     }
     val updated = (courses + additions).map { c ->
-        val draftSafe = draft?.takeIf { it.id == c.id }?.let(CourseCatalog::isUntouchedPlaceholder) ?: true
+        val editing = draft?.takeIf { it.id == c.id } ?: otherDrafts.find { it.course.id == c.id }?.course
+        val draftSafe = editing?.let(CourseCatalog::isUntouchedPlaceholder) ?: true
         val hasScores = active?.course?.id == c.id || rounds.any { it.course.id == c.id }
         if (CourseCatalog.isUntouchedPlaceholder(c) && draftSafe && !hasScores) {
             upgraded += c.id; revised(c)
         } else c
     }.map(::withLayouts)
-    return copy(courses = updated, draft = draft?.let { withLayouts(if (it.id in upgraded) revised(it) else it) },
+    fun updateDraft(course: Course) = withLayouts(if (course.id in upgraded) revised(course) else course)
+    return copy(courses = updated, draft = draft?.let(::updateDraft),
+        otherDrafts = otherDrafts.map { it.copy(course = updateDraft(it.course)) },
         catalogSeen = catalogSeen + unseen.map { it.id })
 }
 
@@ -119,7 +122,9 @@ fun Book.courseGroups(location: Point? = null, accuracy: Float = Float.MAX_VALUE
     val played = rounds.map { it.course.id }.toSet()
     val (personal, explore) = courses.partition { !it.bundled || it.starred || it.id in played ||
         it.id == active?.course?.id || it.isNearby(location, accuracy) }
-    return CourseGroups(personal.filter { it.id == active?.course?.id } + personal.filter { it.id != active?.course?.id }, explore)
+    // A resumed card may belong to a course removed from the directory. Keep Continue reachable.
+    val playing = active?.let { r -> personal.find { it.id == r.course.id } ?: r.course }
+    return CourseGroups(listOfNotNull(playing) + personal.filter { it.id != playing?.id }, explore)
 }
 
 /** Move within the displayed group; other courses keep their saved slots. */

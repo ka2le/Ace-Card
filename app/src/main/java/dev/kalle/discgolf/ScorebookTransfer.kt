@@ -63,7 +63,7 @@ import java.io.File
     Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(uiText("Scorebook", "Resultatbok"), style = MaterialTheme.typography.titleLarge)
         Text(uiText("Export rounds, layouts, players, active and partial scores, course drafts and their photos. Accounts and device permissions stay on this phone.", "Exportera rundor, slingor, spelare, resultat från pågående och avbrutna rundor samt banutkast och tillhörande foton. Konton och behörigheter stannar på telefonen."))
-        QuietAction(if (busy) uiText("Transferring…", "Överför…") else uiText("Export scorebook", "Exportera resultatbok"), enabled = !busy && exportPath == null && store.error == null) {
+        QuietAction(if (busy) uiText("Transferring…", "Överför…") else uiText("Export scorebook", "Exportera resultatbok"), Modifier.offset(x = (-12).dp), enabled = !busy && exportPath == null && store.error == null) {
             val snapshot = store.book
             busy = true; failure = null; message = null
             scope.launch {
@@ -78,7 +78,7 @@ import java.io.File
                 finally { busy = false }
             }
         }
-        QuietAction(uiText("Restore scorebook…", "Återställ resultatbok…"), enabled = !busy && exportPath == null && store.error == null) { restore.launch(arrayOf("application/json", "application/octet-stream")) }
+        QuietAction(uiText("Restore scorebook…", "Återställ resultatbok…"), Modifier.offset(x = (-12).dp), enabled = !busy && exportPath == null && store.error == null) { restore.launch(arrayOf("application/json", "application/octet-stream")) }
         failure?.let { Notice(uiText("Scorebook: ", "Resultatbok: ") + retainedMessage(it)) }
         message?.let { Text(retainedMessage(it)) }
     }
@@ -88,7 +88,7 @@ import java.io.File
         title = { Text(uiText("Replace this scorebook?", "Ersätt resultatboken?")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                fun summary(label: String, b: Book) = (if (AppLanguage.swedish) "$label: sparade rundor ${b.rounds.size} (varav ${b.rounds.count { it.finished == null }} avbrutna), banor ${b.courses.size}, slingor ${b.courses.sumOf { it.availableLayouts.size }}, spelare ${b.players.size}, banutkast ${if (b.draft == null) 0 else 1}, utkastbilder ${b.importImages.size}." else "$label: ${b.rounds.size} saved rounds (${b.rounds.count { it.finished == null }} partial), ${b.courses.size} courses, ${b.courses.sumOf { it.availableLayouts.size }} layouts, ${b.players.size} players, ${if (b.draft == null) "no" else "one"} course draft, ${b.importImages.size} draft photos.")
+                fun summary(label: String, b: Book) = (if (AppLanguage.swedish) "$label: sparade rundor ${b.rounds.size} (varav ${b.rounds.count { it.finished == null }} avbrutna), banor ${b.courses.size}, slingor ${b.courses.sumOf { it.availableLayouts.size }}, spelare ${b.players.size}, banutkast ${b.draftCount}, utkastbilder ${b.allDraftImages.size}." else "$label: ${b.rounds.size} saved rounds (${b.rounds.count { it.finished == null }} partial), ${b.courses.size} courses, ${b.courses.sumOf { it.availableLayouts.size }} layouts, ${b.players.size} players, ${b.draftCount} course draft${if (b.draftCount == 1) "" else "s"}, ${b.allDraftImages.size} draft photos.")
                 Text(summary(uiText("On this phone", "På den här telefonen"), original ?: store.book))
                 Text(summary(uiText("From file", "Från fil"), archive.book))
                 Text(uiText("Courses from file: ", "Banor från filen: ") + archive.book.courses.joinToString { c -> "${c.name} (${c.availableLayouts.joinToString { c.layoutLabel(it) }})" }.ifBlank { uiText("none", "inga") })
@@ -119,7 +119,7 @@ import java.io.File
                     review = null; original = null; message = "Scorebook restored."
                     restored(before, next)
                 } catch (e: Exception) {
-                    staged?.importImages?.filter { it !in store.book.importImages }?.forEach { File(directory, it).delete() }
+                    staged?.allDraftImages?.filter { it !in store.book.allDraftImages }?.forEach { File(directory, it).delete() }
                     failed(e)
                 } finally { busy = false }
             }

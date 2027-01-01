@@ -95,6 +95,16 @@ class UDiscCsvTest {
         assertEquals(p.after, ScorebookArchive.decode(ScorebookArchive(p.after, emptyMap()).encode()).book)
     }
 
+    @Test fun resumedPartialCannotBeImportedAgainWhileInPlay() {
+        val raw = csv(par, alice.replace("9,-1,2,4,3", "2,-1,2,0,-"), bob)
+        val imported = plan(raw)
+        val active = imported.after.resumingRound(imported.rounds.single().id)
+        val repeated = plan(raw, active)
+        assertEquals(1, repeated.duplicates)
+        assertEquals(active, repeated.after)
+        ScorebookArchive.validate(repeated.after)
+    }
+
     @Test fun acceptsShortRowsWithTrailingUnusedHoleColumnsAndIgnoresColumnOrder() {
         val p = plan(csv(par, alice).replace(header, "$header,Hole4,Hole5"))
         assertEquals(3, p.rounds.single().course.pars.size)

@@ -1,6 +1,12 @@
 <p align="center">
 
-## Android release — 8 December 2026
+## Android 0.1.4
+
+Edit scores, recover cleared throws, compare players and review rounds with an updated course editor and more flexible scorebook imports.
+
+[Download the latest release](https://github.com/ka2le/Ace-Card/releases/latest)
+
+### Earlier release — 8 December 2026
 
 Numbered hole ruler using Barlow Condensed ExtraLight, player score-history dots with direct hole navigation, compact four-player spacing, and the maintained UDisc import/gallery/scorebook workflow. See [verified 0.1.2 source and APK notes](RELEASE-2026-12-08.md).
   <img src="docs/images/ace-card.svg" width="112" alt="Ace Card icon">

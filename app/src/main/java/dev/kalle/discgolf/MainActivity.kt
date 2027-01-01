@@ -14,7 +14,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class LocationProblem(private val english: String, private val englishAction: String) {
     Permission("Location access is off. Choose a course manually or allow location.", "App permissions"),
@@ -35,15 +37,63 @@ enum class LocationProblem(private val english: String, private val englishActio
     })
 }
 
+/** A permission dialog can return on either side of resume. Only its original screen may use the result. */
+internal class CourseLocationRequests(
+    private val optedIn: () -> Boolean,
+    private val start: () -> Unit,
+    private val stop: () -> Unit
+) {
+    private var resumed = false
+    private var awaitingPermission = false
+    var result by mutableStateOf<((Point) -> Unit)?>(null)
+
+    fun resume(automatic: Boolean) {
+        resumed = true
+        if (result != null || (automatic && optedIn())) refresh()
+    }
+
+    fun refresh() {
+        if (resumed && !awaitingPermission) start()
+    }
+
+    fun requestingPermission() { awaitingPermission = true }
+    fun permissionReturned() {
+        if (!awaitingPermission) return
+        awaitingPermission = false
+        refresh()
+    }
+
+    fun pause() {
+        resumed = false
+        stop()
+    }
+
+    fun leave() {
+        awaitingPermission = false
+        result = null
+    }
+
+    fun deliver(point: Point) {
+        val target = result
+        result = null
+        target?.invoke(point)
+    }
+}
+
 class MainActivity : ComponentActivity() {
     lateinit var store: ScoreStore; private set
     lateinit var cloud: ChatWorkbench; private set
     private var listener: LocationListener? = null
+    private var timeout: Job? = null
+    internal val requests = CourseLocationRequests(
+        { getSharedPreferences("preferences", 0).getBoolean("asked-location", false) },
+        ::startLocation, ::stopLocation
+    )
     var location by mutableStateOf<Point?>(null); private set
     var accuracy by mutableFloatStateOf(Float.MAX_VALUE); private set
     var locationError by mutableStateOf<LocationProblem?>(null); private set
     var locating by mutableStateOf(false); private set
-    var locationResult: ((Point) -> Unit)? = null
+    var locationResult by requests::result
     var locationAttempt by mutableIntStateOf(0); private set
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,8 +103,8 @@ class MainActivity : ComponentActivity() {
         cloud = ChatWorkbench(this, lifecycleScope)
         setContent { LanguageContent { DiscTheme { DiscApp(this, store, cloud) } } }
     }
-    override fun onResume() { super.onResume(); if (::cloud.isInitialized) cloud.foreground(); if (getSharedPreferences("preferences", 0).getBoolean("asked-location", false)) locate() }
-    override fun onPause() { super.onPause(); if (::cloud.isInitialized) cloud.background(); stopLocation() }
+    override fun onResume() { super.onResume(); if (::cloud.isInitialized) cloud.foreground() }
+    override fun onPause() { super.onPause(); if (::cloud.isInitialized) cloud.background() }
     override fun onDestroy() { if (isFinishing && ::cloud.isInitialized) cloud.close(); super.onDestroy() }
     fun hasLocation() = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     fun recoverLocation() {
@@ -64,7 +114,12 @@ class MainActivity : ComponentActivity() {
             else -> locate()
         }
     }
-    fun locate() {
+    fun locate() = requests.refresh()
+    internal fun leaveLocationScreen() {
+        requests.leave()
+        locationError = null
+    }
+    private fun startLocation() {
         stopLocation()
         locationError = null
         location = null; accuracy = Float.MAX_VALUE
@@ -75,8 +130,8 @@ class MainActivity : ComponentActivity() {
             if (fix.accuracy > 1200f) { locationError = LocationProblem.Approximate; return }
             location = Point(fix.latitude, fix.longitude); accuracy = fix.accuracy
             locationError = null; locationAttempt++
-            locationResult?.invoke(location!!); locationResult = null
             stopLocation()
+            requests.deliver(location!!)
         }
         try {
             val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { manager.isProviderEnabled(it) }
@@ -86,20 +141,27 @@ class MainActivity : ComponentActivity() {
             if (cached != null && cached.accuracy <= 1200) { receive(cached); return }
             if (providers.isEmpty()) { locating = false; locationError = LocationProblem.Services; return }
             val callback = object : LocationListener {
-                override fun onLocationChanged(fix: Location) { receive(fix) }
+                override fun onLocationChanged(fix: Location) { if (listener === this) receive(fix) }
                 override fun onProviderEnabled(provider: String) {}
                 override fun onProviderDisabled(provider: String) {
-                    if (!manager.isLocationEnabled) { stopLocation(); locationError = LocationProblem.Services }
+                    if (listener === this && !manager.isLocationEnabled) { stopLocation(); locationError = LocationProblem.Services }
                 }
                 @Deprecated("Deprecated in Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
             }
             listener = callback
             providers.forEach { manager.requestLocationUpdates(it, 1000L, 0f, callback, mainLooper) }
-            lifecycleScope.launchWhenResumed {
+            timeout = lifecycleScope.launch {
                 delay(20000)
                 if (listener === callback) { stopLocation(); if (locationError != LocationProblem.Approximate) locationError = LocationProblem.Timeout }
             }
         } catch (_: SecurityException) { stopLocation(); locationError = LocationProblem.Permission }
     }
-    private fun stopLocation() { listener?.let { getSystemService(LocationManager::class.java).removeUpdates(it) }; listener = null; locating = false }
+    private fun stopLocation() {
+        timeout?.cancel()
+        timeout = null
+        val previous = listener
+        listener = null
+        locating = false
+        if (previous != null) getSystemService(LocationManager::class.java).removeUpdates(previous)
+    }
 }

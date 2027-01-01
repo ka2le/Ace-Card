@@ -44,6 +44,19 @@ internal object AppLanguage {
 
 internal fun uiText(english: String, svenska: String): String = if (AppLanguage.swedish) svenska else english
 
+internal fun holeCount(n: Int) = uiText(if (n == 1) "1 hole" else "$n holes", "$n hål")
+internal fun roundCount(n: Int) = if (n == 1) uiText("1 round", "1 runda") else uiText("$n rounds", "$n rundor")
+internal fun playerSummary(rounds: Int, birdies: Int) = if (rounds == 0) uiText("No finished rounds", "Inga färdigspelade rundor")
+    else "${roundCount(rounds)} · $birdies ${if (birdies == 1) "birdie" else "birdies"}"
+
+internal fun Round.scoreDescription(name: String, player: String, at: Int): String {
+    val strokes = score(player, at)
+    val label = uiText("$name: $strokes strokes on hole ${at + 1}", "$name: $strokes kast på hål ${at + 1}")
+    val estimate = if (scores[player]?.getOrNull(at) == null)
+        uiText(", estimated, not recorded", ", uppskattat, inte registrerat") else ""
+    return "$label, ${scoreName(strokes, course.pars[at])}$estimate"
+}
+
 /** Let Material use the same locale without recreating the activity or dropping edits. */
 @Composable
 internal fun LanguageContent(content: @Composable () -> Unit) {
@@ -88,7 +101,7 @@ internal fun LanguageSetting(modifier: Modifier = Modifier) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
                 .semantics { stateDescription = if (expanded) uiText("Expanded", "Utökad") else uiText("Collapsed", "Minimerad") }
-                .heightIn(min = 52.dp).padding(horizontal = 12.dp),
+                .heightIn(min = 52.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(uiText("App language", "Appspråk"), Modifier.weight(1f), color = Ink, fontSize = 16.sp)
@@ -96,7 +109,7 @@ internal fun LanguageSetting(modifier: Modifier = Modifier) {
             Spacer(Modifier.width(6.dp))
             Glyph(Mark.Chevron, Quiet, Modifier.size(22.dp).rotate(if (expanded) 180f else 0f))
         }
-        if (expanded) LanguageChoice(Modifier.padding(horizontal = 12.dp))
+        if (expanded) LanguageChoice()
     }
 }
 

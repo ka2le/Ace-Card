@@ -27,7 +27,7 @@ data class ScorebookArchive(val book: Book, val photos: Map<String, ByteArray>) 
 
         fun capture(book: Book, directory: File): ScorebookArchive {
             validate(book)
-            val photos = book.importImages.associateWith { name ->
+            val photos = book.allDraftImages.associateWith { name ->
                 require(safeName(name)) { "Invalid draft photo name." }
                 val file = File(directory, name)
                 require(file.isFile) { "A draft photo is missing. Remove or replace it before exporting." }
@@ -57,9 +57,11 @@ data class ScorebookArchive(val book: Book, val photos: Map<String, ByteArray>) 
             }
             raw.getJSONArray("courses").let { a -> for (i in 0 until a.length()) course(a.getJSONObject(i)) }
             raw.optJSONObject("draft")?.let(::course)
+            raw.optJSONArray("otherDrafts")?.let { a -> for (i in 0 until a.length()) course(a.getJSONObject(i).getJSONObject("course")) }
             fun round(j: JSONObject) {
                 course(j.getJSONObject("course"))
                 ints(j.getJSONArray("recorded"), 0, 35)
+                j.optJSONArray("skipped")?.let { ints(it, 0, 35) }
                 val played = j.getJSONArray("recorded")
                 require((0 until played.length()).map { played.getInt(it) }.distinct().size == played.length()) { "Duplicate recorded holes." }
                 val scores = j.getJSONObject("scores")
@@ -88,8 +90,8 @@ data class ScorebookArchive(val book: Book, val photos: Map<String, ByteArray>) 
             sameTypes(raw, JSONObject(Codec.encode(book)))
             validate(book)
             val images = root.getJSONObject("photos")
-            require(images.keys().asSequence().toSet() == book.importImages.toSet()) { "Draft photos do not match the scorebook." }
-            val photos = book.importImages.associateWith { name ->
+            require(images.keys().asSequence().toSet() == book.allDraftImages.toSet()) { "Draft photos do not match the scorebook." }
+            val photos = book.allDraftImages.associateWith { name ->
                 require(safeName(name)) { "Invalid draft photo name." }
                 val encoded = images.getString(name)
                 require(encoded.length <= (PHOTO_BYTES + 2) / 3 * 4) { "A draft photo exceeds the 4 MB restore limit." }
@@ -111,10 +113,14 @@ data class ScorebookArchive(val book: Book, val photos: Map<String, ByteArray>) 
             identities(book.rounds.map { it.id } + listOfNotNull(book.active?.id))
             val players = book.players.map { it.id }.toSet()
             book.courses.forEach { course(it) }; book.draft?.let { course(it, true) }
+            identities(book.otherDrafts.map { it.course.id } + listOfNotNull(book.draft?.id))
+            book.otherDrafts.forEach { course(it.course, true) }
             (book.rounds + listOfNotNull(book.active)).forEach { r ->
                 course(r.course); identities(r.players)
                 require(r.players.all { it in players } && r.scores.keys.all { it in r.players }) { "A round refers to an unknown player." }
                 require(r.hole in r.course.pars.indices && r.recorded.all { it in r.course.pars.indices }) { "Invalid round hole." }
+                require(r.skipped.all { it in r.course.pars.indices && it !in r.recorded }) { "Invalid skipped hole." }
+                require(!r.resumed || (r.id == book.active?.id && r.players.isNotEmpty())) { "Invalid resumed round." }
                 require(r.scores.values.all { row -> row.size == r.course.pars.size && row.all { it == null || it in 1..30 } }) { "Invalid round scores." }
                 require(r.recorded.all { hole -> r.players.isNotEmpty() && r.players.all { r.scores[it]?.get(hole) != null } }) { "A recorded hole is missing scores." }
                 require(r.finished == null || r.recorded.size == r.course.pars.size) { "A completed round has unplayed holes." }
@@ -124,7 +130,9 @@ data class ScorebookArchive(val book: Book, val photos: Map<String, ByteArray>) 
             }
             require(book.active?.finished == null) { "The active round is already finished." }
             require(book.lastPlayers.distinct().size == book.lastPlayers.size && book.lastPlayers.all { it in players } && (book.me == null || book.me in players)) { "Invalid saved player selection." }
-            require(book.importImages.size <= 4 && book.importImages.distinct().size == book.importImages.size && book.importImages.all(::safeName)) { "Invalid draft photos." }
+            val images = book.allDraftImages
+            require(book.importImages.size <= 4 && book.otherDrafts.all { it.images.size <= 4 } &&
+                images.distinct().size == images.size && images.all(::safeName)) { "Invalid draft photos." }
         }
     }
 
@@ -138,13 +146,14 @@ data class ScorebookArchive(val book: Book, val photos: Map<String, ByteArray>) 
         directory.mkdirs()
         val staged = mutableListOf<File>()
         try {
-            val names = book.importImages.map { old ->
+            fun stage(images: List<String>) = images.map { old ->
                 val file = File(directory, "${newId()}.jpg")
                 staged += file
                 file.outputStream().use { it.write(photos.getValue(old)); it.fd.sync() }
                 file.name
             }
-            return book.copy(importImages = names)
+            return book.copy(importImages = stage(book.importImages),
+                otherDrafts = book.otherDrafts.map { it.copy(images = stage(it.images)) })
         } catch (e: Exception) { staged.forEach { it.delete() }; throw e }
     }
 }

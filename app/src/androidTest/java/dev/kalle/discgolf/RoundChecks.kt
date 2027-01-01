@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import android.webkit.WebView
 import android.view.View
 import android.view.ViewGroup
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.inspector.WindowInspector
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -20,6 +22,7 @@ import java.util.concurrent.TimeUnit
 /** Uses the real rendered Compose app and isolated emulator data. No production demo records. */
 class RoundChecks : Instrumentation() {
     private var passed = 0
+    private var workflowOnly = false
     private var filtersOnly = false
     private var recoveryOnly = false
     private var gallery = false
@@ -30,9 +33,10 @@ class RoundChecks : Instrumentation() {
     private var catalogOnly = false
     private var parsOnly = false
     private var layoutsOnly = false
-    override fun onCreate(arguments: Bundle?) { filtersOnly = arguments?.getString("filters") == "true"; recoveryOnly = arguments?.getString("recovery") == "true"; layoutsOnly = arguments?.getString("layouts") == "true"; parsOnly = arguments?.getString("pars") == "true"; catalogOnly = arguments?.getString("catalog") == "true"; historyOnly = arguments?.getString("history") == "true"; overviewOnly = arguments?.getString("overview") == "true"; mapOnly = arguments?.getString("map") == "true"; gallery = arguments?.getString("gallery") == "true"; cleanup = arguments?.getString("cleanup") == "true"; super.onCreate(arguments); start() }
+    private var cardCase: String? = null
+    override fun onCreate(arguments: Bundle?) { cardCase = arguments?.getString("card"); workflowOnly = arguments?.getString("workflows") == "true"; filtersOnly = arguments?.getString("filters") == "true"; recoveryOnly = arguments?.getString("recovery") == "true"; layoutsOnly = arguments?.getString("layouts") == "true"; parsOnly = arguments?.getString("pars") == "true"; catalogOnly = arguments?.getString("catalog") == "true"; historyOnly = arguments?.getString("history") == "true"; overviewOnly = arguments?.getString("overview") == "true"; mapOnly = arguments?.getString("map") == "true"; gallery = arguments?.getString("gallery") == "true"; cleanup = arguments?.getString("cleanup") == "true"; super.onCreate(arguments); start() }
     override fun onStart() {
-        try { if (filtersOnly) filterChecks() else if (recoveryOnly) recoveryChecks() else if (layoutsOnly) layoutChecks() else if (parsOnly) parsChecks() else if (catalogOnly) catalogChecks() else if (historyOnly) historyChecks() else if (overviewOnly) overviewChecks() else if (mapOnly) mapChecks() else if (cleanup) cleanupChecks() else checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
+        try { if (cardCase != null) cardChecks(cardCase!!) else if (workflowOnly) workflowChecks() else if (filtersOnly) filterChecks() else if (recoveryOnly) recoveryChecks() else if (layoutsOnly) layoutChecks() else if (parsOnly) parsChecks() else if (catalogOnly) catalogChecks() else if (historyOnly) historyChecks() else if (overviewOnly) overviewChecks() else if (mapOnly) mapChecks() else if (cleanup) cleanupChecks() else checks(); finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$passed native checks passed.\n") }) }
         catch (e: Throwable) { capture("failure"); finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\nFAILED after $passed: ${e.stackTraceToString()}\n") }) }
     }
     private fun check(label: String, value: Boolean) { require(value) { label }; passed++; sendStatus(0, Bundle().apply { putString("stream", "PASS $label\n") }) }
@@ -75,6 +79,253 @@ class RoundChecks : Instrumentation() {
         }
         return null
     }
+    // Run with -e card grid|settings|totals|compact|gestures|switch|filters. Repeat at system font scale 1.35.
+    private fun cardChecks(scenario: String) {
+        val people = listOf("Nova", "Leo", "Robin", "Sam", "Max", "Joy").take(if (scenario == "compact" || scenario == "gestures") 6 else 3)
+            .map { Player(it.lowercase(), it) }
+        val course = Course("pine", "Pine Park", "East", List(9) { 3 })
+        val courses = listOf(course, Course("oak", "Oak Park", "West")) +
+            (1..16).map { Course("lake-$it", "Lake $it", "Blue") }
+        val ids = people.map { it.id }
+        val partial = Round(course = course, players = ids, hole = 5, recorded = (0..4).toSet(),
+            scores = ids.associateWith { id ->
+                val row = when (id) {
+                    "nova" -> listOf(3, 2, 2, 3, 3, 3)
+                    "leo" -> listOf(3, 4, 4, 3, 4)
+                    else -> List(5) { 3 }
+                }
+                row + List(9 - row.size) { null }
+            })
+        fun marked(holes: Int): Round {
+            val card = Course("grove-$holes", "Grove $holes", "North", List(holes) { if (it in 4..5) it else if (it % 3 == 2) 4 else 3 })
+            return Round(course = card, players = listOf("nova"), scores = mapOf("nova" to List(holes) { it % 3 + 1 }),
+                recorded = card.pars.indices.toSet(), finished = if (holes == 9) null else System.currentTimeMillis())
+        }
+        val grid = scenario == "grid"
+        val active = if (grid) marked(9) else partial
+        ScoreStore(targetContext).change { Book(courses = if (grid) listOf(active.course) else courses, players = people,
+            rounds = when (scenario) {
+                "grid" -> listOf(marked(3), marked(12))
+                "filters" -> listOf(course, course.copy(layout = "Sunset"), courses[1]).map { c ->
+                    Round(course = c, players = if (c == courses[1]) ids else ids.take(2)).commit()
+                }
+                else -> emptyList()
+            }, active = active,
+            catalogSeen = CourseCatalog.courses.map { it.id }.toSet()) }
+        targetContext.getSharedPreferences("preferences", 0).edit().putBoolean("asked-location", true).commit()
+        val activity = launch()
+        val store = activity.store
+        fun bounds(label: String): Rect {
+            val rect = Rect()
+            await(label) {
+                val node = find(label)?.takeIf { it.isVisibleToUser } ?: return@await false
+                node.getBoundsInScreen(rect)
+                !rect.isEmpty
+            }
+            return rect
+        }
+        fun press(box: Rect) {
+            shell("input tap ${box.centerX()} ${box.centerY()}")
+            SystemClock.sleep(350)
+            waitForIdleSync()
+        }
+        fun touchTotal(box: Rect, dragUp: Int = 0) {
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, dy: Float = 0f) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, box.exactCenterX(), box.exactCenterY() - dy, 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                try { require(uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+            }
+            send(MotionEvent.ACTION_DOWN)
+            if (dragUp > 0) {
+                // Starting motion exactly at the system timeout can turn the intended hold into a scroll.
+                SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 300)
+                for (i in 1..16) {
+                    send(MotionEvent.ACTION_MOVE, dragUp * i / 16f)
+                    SystemClock.sleep(24)
+                }
+            }
+            send(MotionEvent.ACTION_UP, dragUp.toFloat())
+        }
+        fun back() {
+            shell("input keyevent 4")
+            SystemClock.sleep(500)
+            waitForIdleSync()
+        }
+        when (scenario) {
+            "grid" -> {
+                tap("Continue round"); tap("Scorecard")
+                for (n in listOf(9, 3, 12)) {
+                    if (n != 9) tap("Grove $n")
+                    val start = if (n == 12) 10 else 1
+                    val holes = if (n == 9) listOf(1, 2, 3, 5, 6) else (start..start + 2).toList()
+                    val cells = holes.map { hole ->
+                        val score = (hole - 1) % 3 + 1
+                        val result = when { score == 1 -> "ace"; hole in 5..6 -> "eagle"; else -> "birdie" }
+                        bounds("Nova, hole $hole: $score, $result")
+                    }
+                    capture("grid-$n")
+                    for ((i, box) in cells.withIndex()) {
+                        press(box)
+                        bounds("More strokes for Nova on hole ${holes[i]}")
+                        check("$n holes, ${box.toShortString()} selects ${holes[i]}", find("Close score adjustment") != null)
+                        capture("grid-$n-selected-${holes[i] - start + 1}")
+                        tap("Close score adjustment")
+                    }
+                    tap("Back")
+                    if (n == 9) { back(); tap("History") }
+                }
+                check("Inspecting scores leaves recorded and live cards unchanged", store.book.active == active && store.book.rounds.size == 2)
+            }
+            "settings" -> {
+                tap("Continue round")
+                fun menu(saved: Boolean): Pair<Rect, Rect> {
+                    bounds("Scorecard") // The saved card also has a Round settings action.
+                    tap("Round settings")
+                    bounds(if (saved) "Saved layout" else "Edit course")
+                    if (saved) check("Saved layout is informational", find("Saved layout")?.isClickable == false && find("Edit course") == null)
+                    return bounds("Add & edit players") to bounds("End & keep scores")
+                }
+                val fresh = menu(false)
+                capture("menu-fresh")
+                tap("End & keep scores"); tap("Leave scores blank"); tap("Undo")
+                check("Undo restores the original menu and hole", menu(false) == fresh && store.book.active?.hole == 5)
+                tap("End & keep scores"); tap("Leave scores blank"); tap("History"); tap("5/9 holes"); tap("Continue at hole 6")
+                check("Resumed player and End targets are stable at $fresh", menu(true) == fresh)
+                capture("menu-resumed")
+                press(fresh.second)
+                bounds("Leave scores blank")
+                check("Ending a partial hole still asks about blanks", store.book.active?.resumed == true)
+                back()
+                tap("Hole 5, par 3, recorded")
+                bounds("Hole 5, par 3, current")
+                check("Completed hole keeps both menu targets", menu(true) == fresh)
+                press(fresh.first)
+                await("Player editing") { store.book.active?.adding == true }
+                check("The old target edits players on the same saved layout", store.book.active?.course == course && store.book.active?.hole == 4)
+                capture("menu-player-edit")
+                tap("Round settings"); tap("End & keep scores")
+                await("Complete hole ends immediately") { store.book.active == null }
+                tap("Undo"); bounds("Scorecard")
+                check("Undo on a complete hole retains saved play", store.book.active?.resumed == true && store.book.active?.hole == 4)
+            }
+            "totals", "compact" -> {
+                tap("Continue round")
+                val detail = "Leo: total 21, 18 recorded + 3 par"
+                val plus = bounds("More strokes for Leo")
+                val total = bounds(detail)
+                capture("$scenario-pending")
+                val windows = WindowInspector.getGlobalWindowViews().size
+                touchTotal(total)
+                await("Breakdown popup") { WindowInspector.getGlobalWindowViews().size > windows }
+                SystemClock.sleep(650) // Wait for the popup to fade in.
+                capture("$scenario-help")
+                check("Inspecting projected strokes leaves all scores unchanged", store.book.active == active)
+                SystemClock.sleep(1700)
+                tap("Hole 5, par 3, recorded")
+                bounds("Hole 5, par 3, current")
+                check("Completed hole omits the projection", find(detail) == null && store.book.active?.total("leo") == 18)
+                tap("Hole 6, par 3, incomplete")
+                bounds(detail)
+                tap("Scorecard"); tap("Leo, hole 6: unplayed")
+                reveal("Record par"); tap("Record par"); tap("Close score adjustment"); tap("Back")
+                bounds("More strokes for Leo")
+                check("Recorded par removes only the explanation", find(detail) == null && store.book.active?.total("leo") == 21 &&
+                    store.book.active?.recordedTotal("leo") == 21 && plus == bounds("More strokes for Leo"))
+                capture("$scenario-recorded")
+            }
+            "gestures" -> {
+                tap("Continue round")
+                val leo = bounds("Leo: total 21, 18 recorded + 3 par")
+                val step = bounds("More strokes for Leo").centerY() - bounds("More strokes for Nova").centerY()
+                capture("gestures-before")
+                touchTotal(leo, dragUp = step)
+                val reordered = partial.copy(players = listOf("leo", "nova") + ids.drop(2))
+                await("Reorder from the pending total") { store.book.active?.players == reordered.players }
+                check("Hold and drag on pending strokes reorders without scoring", store.book.active == reordered)
+                val label = "Robin: total 18, 15 recorded + 3 par"
+                val robin = bounds(label)
+                capture("gestures-after-drag")
+                shell("input swipe ${robin.centerX()} ${robin.centerY()} ${robin.centerX()} ${robin.centerY() - step} 280")
+                // Fling distance varies. Check the row moved, including when it left the viewport.
+                val slop = ViewConfiguration.get(activity).scaledTouchSlop
+                await("Scroll from a pending total") {
+                    val now = Rect()
+                    find(label)?.getBoundsInScreen(now)
+                    if (now.isEmpty) find("More strokes for Max")?.isVisibleToUser == true
+                    else now.centerY() < robin.centerY() - slop
+                }
+                check("Swiping from an estimate scrolls without reordering or scoring", store.book.active == reordered)
+                capture("gestures-scroll")
+                val screen = Rect().also { uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+                for (i in 1..4) {
+                    if (find("More strokes for Leo")?.isVisibleToUser == true) break
+                    shell("input swipe ${screen.centerX()} ${screen.height() / 2} ${screen.centerX()} ${screen.height() * 4 / 5} 250")
+                    SystemClock.sleep(350)
+                }
+                check("Leo is above Nova after returning to the top", bounds("More strokes for Leo").top < bounds("More strokes for Nova").top)
+                capture("gestures-reordered")
+            }
+            "filters" -> {
+                tap("History")
+                tap("Filter Courses: All"); text("Search courses", "Sunset"); tap("Pine Park")
+                bounds("East · Sunset")
+                capture("filters-layout")
+                tap("Done")
+                tap("Filter Players: All"); tap("Leo"); tap("Nova"); tap("Robin"); tap("Done"); tap("Together")
+                bounds("No matching rounds")
+                check("Empty guidance names only available filters", find("Try changing the course or player filters.") != null)
+                capture("filters-empty")
+                tap("Filter Courses: Pine Park"); text("Search courses", ""); tap("Oak Park"); tap("Done")
+                hideKeyboard(activity); bounds("Oak Park")
+                bounds("All 3")
+                bounds("Filter Players: Leo, Nova, Robin")
+                check("Adding a course keeps all three players", find("No matching rounds") == null)
+                capture("filters-restored")
+            }
+            "switch" -> {
+                tap("History")
+                check("First use retains its own guidance", find("No rounds yet") != null)
+                tap("Courses")
+                fun start(course: Course) {
+                    tap("Stop current round and start ${course.name}, ${course.layout}")
+                    if (store.book.active?.course?.id != course.id) tap("Leave scores blank")
+                    bounds("Scorecard")
+                }
+                val top = bounds("Continue round")
+                start(courses[1]); tap("Next hole"); back()
+                check("Switch from top keeps Continue visible", bounds("Continue round") == top)
+                capture("switch-top")
+                tap("Continue round"); bounds("Hole 2, par 3, current")
+                check("Continue returns to the new hole", store.book.active?.course?.id == "oak" && store.book.active?.hole == 1)
+                back(); start(course); back()
+                check("Reverse switch before scoring keeps Continue visible", bounds("Continue round") == top)
+                text("Find course", "ke 14"); hideKeyboard(activity)
+                start(courses[15]); back()
+                bounds("Lake 14")
+                check("Switch retains search", editableFor("Find course")?.text?.toString() == "ke 14" && find("Pine Park") == null)
+                capture("switch-filtered")
+                text("Find course", ""); hideKeyboard(activity)
+                bounds("Pine Park")
+                val screen = Rect().also { uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+                // Swipe inside the list, above the temporary Undo bar.
+                val x = screen.centerX()
+                val height = screen.height()
+                for (i in 1..16) {
+                    if (find("Stop current round and start Lake 10, Blue")?.isVisibleToUser == true) break
+                    shell("input swipe $x ${height * 63 / 100} $x ${height * 39 / 100} 440")
+                    SystemClock.sleep(450)
+                }
+                capture("switch-browsing")
+                start(courses[11]); back()
+                check("Deliberately scrolled list stays down", find("Continue round") == null && store.book.active?.course?.name == "Lake 10")
+                capture("switch-scrolled")
+            }
+            else -> error("Unknown card check $scenario")
+        }
+        runOnMainSync { activity.finish() }
+    }
+
     private fun layoutChecks() {
         val dom = CourseCatalog.courses.first { it.id == "uppland-domarringen" }.copy(starred = true)
         val ultuna = CourseCatalog.courses.first { it.id == "uppland-ultuna" }.copy(starred = true)
@@ -116,10 +367,8 @@ class RoundChecks : Instrumentation() {
         tap("Layout for Ultuna: Originalslingan, 18 holes, par 58")
         tap("Tävlingsslingan + X, 20 holes, par 64")
         tap("Back")
-        await("Editor returned to scorecard") { find("Course layout") == null && find("Layout name") == null }
-        tap("Back")
-        await("Returned to hole") { find("Round settings") != null }
-        tap("Round settings"); tap("Courses"); tap("End round")
+        await("Unchanged active layout returns to hole") { find("Fewer strokes for Kalle") != null }
+        tap("Round settings"); tap("Courses"); tap("End round"); tap("Fill missing scores with par")
         check("Ended round retains selected layout and scores", store.book.rounds.single().course.layoutId == "competition-x" && store.book.rounds.single().score("a",0) == 2)
         tap("Layout for Ultuna: Tävlingsslingan + X, 20 holes, par 64")
         tap("Originalslingan, 18 holes, par 58")
@@ -157,6 +406,10 @@ class RoundChecks : Instrumentation() {
         tap("Fewer strokes for Kalle"); tap("Next hole")
         val before = activity.store.book.active!!
         tap("Round settings"); tap("Edit course")
+        val note = "Changing par adjusts recorded throws to keep scores relative to par."
+        reveal(note)
+        check("The effect of editing a played par is explained in advance", find(note) != null)
+        reveal("Raise par for hole 1")
         tap("Raise par for hole 1")
         await("Live par edit applied") { activity.store.book.active!!.course.pars[0] == 5 }
         val updated = activity.store.book.active!!
@@ -178,11 +431,11 @@ class RoundChecks : Instrumentation() {
         }
         check("The active course appears once in the course list",count(uiAutomation.rootInActiveWindow)==1 && find("End round")!=null)
         capture("live-course-04-active-list")
-        tap("Stop current round and start Lunsen, Yellow tees")
+        tap("Stop current round and start Lunsen, Yellow tees"); tap("Leave scores blank")
         await("Switched course") { activity.store.book.active?.course?.id == course.id }
         val saved = activity.store.book.rounds.last()
-        check("One tap stops the old round and starts the chosen course",saved.id==before.id && saved.score("a",0)==4 && saved.parChanges==mapOf(0 to 4) && activity.store.book.active!!.players==listOf("a","b"))
-        tap("Round settings"); tap("Courses"); tap("End round")
+        check("Leaving blanks stops the old round and starts the chosen course",saved.id==before.id && saved.score("a",0)==4 && saved.parChanges==mapOf(0 to 4) && activity.store.book.active!!.players==listOf("a","b"))
+        tap("Round settings"); tap("Courses"); tap("End round"); tap("Fill missing scores with par")
         check("The active course end link still keeps scores",activity.store.book.active==null && activity.store.book.rounds.size==3)
         tap("Edit Lunsen"); tap("18 holes"); tap("9 holes")
         check("Nine-hole selection stays direct",activity.store.book.draft!!.pars.size==9)
@@ -197,8 +450,26 @@ class RoundChecks : Instrumentation() {
             active=Round(course=course,players=listOf("a","b")).withScore("a",-1).next()) }
         val restored = launch()
         tap("Continue round"); tap("Round settings"); tap("Edit course")
+        await("Saved revision displayed") { restored.store.book.draft?.pars?.first() == 4 }
+        check("The editor opens on the latest saved layout", find("Par 28") != null)
+        tap("Back")
         await("Saved revision applied") { restored.store.book.active!!.course.pars[0]==4 }
         check("Editing uses the latest saved course rather than reverting it",restored.store.book.courses.single().pars[0]==4 && restored.store.book.active!!.score("a",0)==3)
+        tap("Back"); tap("Next hole"); tap("Round settings"); tap("Edit course")
+        reveal("Raise par for hole 2"); tap("Raise par for hole 2")
+        val scored = restored.store.book.active!!
+        tap("Other hole count"); tap("1 hole")
+        check("Shortening past a recorded score stays blocked", restored.store.book.draft!!.pars.size == 1 &&
+            restored.store.book.active == scored)
+        tap("9 holes")
+        check("Recovering the hole count preserves recorded throws, pars and highlights", restored.store.book.active == scored)
+        tap("18 holes"); reveal("Raise par for hole 11"); tap("Raise par for hole 11")
+        val extended = restored.store.book.active!!
+        tap("9 holes"); tap("18 holes")
+        check("Reinstating the back nine restores the edited par and its marker",
+            extended.course.pars[10] == 4 && restored.store.book.active == extended)
+        tap("9 holes"); tap("Back")
+        check("Leaving at nine saves only the nine retained holes", ScoreStore(targetContext).book.active == scored)
         runOnMainSync { restored.finish() }
     }
     private fun filterChecks() {
@@ -354,6 +625,162 @@ class RoundChecks : Instrumentation() {
         runOnMainSync { activity.finish() }
         waitForIdleSync()
     }
+    private fun workflowChecks() {
+        val people = listOf(Player("l", "Liv"), Player("a", "Alex Berg"), Player("b", "Alex Bergstrom"), Player("s", "Sam"))
+        val course = Course("park", "Pine Ridge", "North", List(9) { 3 })
+        val pair = listOf("l", "a")
+        fun complete(id: String, start: Long, delta: Int): Round {
+            var r = Round(id, course, pair, started = start).withScore("a", delta)
+            repeat(8) { r = r.next() }
+            return r.finish()
+        }
+        val saved = (0..7).map { complete("past-$it", 1787000000000L + it * 86400000L, 0) } +
+            listOf(complete("older", 1789000000000, 3), complete("newer", 1791000000000, -1))
+        val fixture = Book(courses = listOf(course), players = people, rounds = saved,
+            catalogSeen = CourseCatalog.courses.map { it.id }.toSet())
+        ScoreStore(targetContext).change { fixture }
+        targetContext.getSharedPreferences("preferences", 0).edit().putBoolean("asked-location", true).commit()
+        val activity = launch()
+        val store = activity.store
+        fun center(label: String): Rect {
+            await(label) { find(label)?.isVisibleToUser == true }
+            return Rect().also { find(label)!!.getBoundsInScreen(it) }
+        }
+        fun press(box: Rect) {
+            shell("input tap ${box.centerX()} ${box.centerY()}")
+            SystemClock.sleep(350)
+            waitForIdleSync()
+        }
+        tap("Start Pine Ridge, North")
+        center("More strokes for Sam")
+        waitForIdleSync()
+        runCatching { uiAutomation.waitForIdle(400, 3000) }
+        capture("workflows-01-players")
+        val third = center("More strokes for Alex Bergstrom")
+        check("Unentered par is identified as an estimate", find("Liv: 3 strokes on hole 1, par, estimated, not recorded") != null)
+        tap("Fewer strokes for Liv")
+        check("Entered scores are distinguished from estimates", find("Liv: 2 strokes on hole 1, birdie") != null)
+        check("First entry leaves the third player's key in place", third == center("More strokes for Alex Bergstrom"))
+        press(third)
+        check("The old target scores the right player", store.book.active!!.score("b") == 4)
+        tap("Next hole")
+        tap("Scorecard")
+        tap("Alex Berg, hole 2: unplayed")
+        SystemClock.sleep(800)
+        val minus = center("Fewer strokes for Alex Berg on hole 2")
+        press(minus)
+        check("Blank entry did not shift the scorecard keys", minus == center("Fewer strokes for Alex Berg on hole 2"))
+        press(minus)
+        press(minus)
+        check("Repeated touches stop at one and preserve the next row", store.book.active!!.score("a") == 1 &&
+            store.book.active!!.scores["b"] == listOf(4, null, null, null, null, null, null, null, null))
+        capture("workflows-02-adjustment")
+        tap("Close score adjustment")
+        tap("Back")
+        tap("Round settings"); tap("Edit course"); tap("Back")
+        center("Fewer strokes for Liv")
+        check("Inspecting the course goes straight back to hole two", store.book.active!!.hole == 1 && find("Scorecard") != null)
+        tap("Round settings"); tap("End & keep scores")
+        center("Leave scores blank")
+        capture("workflows-03-end")
+        tap("Leave scores blank")
+        await("Archived partial") { store.book.active == null }
+        val old = store.book.rounds.last()
+        check("End preserves the blanks", old.recorded == setOf(0) && old.scores["a"]!![1] == 1 && old.scores["l"]!![1] == null)
+        tap("History")
+        center("1/9 holes")
+        check("Partial round shows the extra individual hole", find("(2 holes)") != null)
+        capture("workflows-04-navigation")
+        tap("Undo")
+        await("Reopened play") { store.book.active?.id == old.id }
+        check("Undo after changing tabs restores play", store.book.active!!.id == old.id && store.book.rounds == saved)
+        tap("Round settings"); tap("End & keep scores"); tap("Leave scores blank")
+        tap("1/9 holes")
+        tap("Alex Berg, hole 2: 1, ace")
+        tap("Clear score")
+        check("Clearing a score keeps other throws", store.book.rounds.last().scores["a"]!![1] == null &&
+            store.book.rounds.last().scores["a"]!![0] == 3)
+        tap("Undo")
+        check("Undo restores the exact throw", store.book.rounds.last().scores["a"]!![1] == 1)
+        tap("Close score adjustment")
+        tap("Continue at hole 2")
+        center("Fewer strokes for Liv")
+        check("The original card is back in play with no duplicate", store.book.active!!.id == old.id &&
+            store.book.active!!.scores == old.scores && store.book.active!!.hole == 1 && store.book.rounds == saved)
+        tap("Next hole")
+        tap("Round settings"); tap("End & keep scores"); tap("Leave scores blank")
+        tap("Filter Players: All"); center("Search players"); tap("Liv"); tap("Alex Berg"); tap("Done")
+        center("Any of 2")
+        check("Inclusive matching stays available", find("Any of 2") != null)
+        tap("Compare")
+        await("Paired results") { find("Alex Berg won by 1") != null }
+        check("The pair's four-stroke swing is visible", find("Swing since last round: 4 to Alex Berg") != null)
+        capture("workflows-05-comparison")
+        val pairFilter = "Filter Players: Alex Berg, Liv"
+        val position = center("Alex Berg won by 1")
+        tap(pairFilter); tap("Sam"); tap("Sam"); tap("Done")
+        check("Reversing a third selection restores the comparison", position == center("Alex Berg won by 1"))
+        tap(pairFilter); tap("Alex Berg"); tap("Alex Berg"); tap("Done")
+        check("Reselecting the second player restores the same pair", position == center("Alex Berg won by 1"))
+        tap("Alex Berg won by 1")
+        center("Liv, hole 1: 3, par")
+        check("Open original card from comparison", find("Liv, hole 1: 3, par") != null)
+        tap("Back")
+        center("Alex Berg won by 1")
+        check("Back preserves the pair", find("Alex Berg won by 1") != null)
+        val screen = Rect().also { uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+        shell("input swipe ${screen.centerX()} ${screen.height() * 3 / 4} ${screen.centerX()} ${screen.height() / 3} 500")
+        SystemClock.sleep(900)
+        val dateLabel = saved.take(8).map { date(it.started) }.first { find(it)?.isVisibleToUser == true }
+        val anchor = center(dateLabel)
+        tap(pairFilter); tap("Sam"); tap("Sam"); tap("Done")
+        check("A correction keeps the scrolled comparison at the same match and offset", center(dateLabel) == anchor)
+        tap("Compare")
+        tap("2/9 holes")
+        tap("Round settings"); tap("Delete round"); tap("Undo")
+        center("2/9 holes")
+        check("Undo restores the top row in view", find("2/9 holes")?.isVisibleToUser == true)
+        // The course filter and the bottom tab both display "Courses".
+        val window = Rect().also { uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+        shell("input tap ${window.width() / 5} ${(window.height() * .91f).toInt()}")
+        tap("Start Pine Ridge, North")
+        reveal("Add player"); tap("Add player")
+        await("New name") { editableFor("Player name")?.isFocused == true }
+        shell("input text Nora")
+        center("Add another")
+        capture("workflows-06-names")
+        tap("Add another")
+        await("Second field") { editableFor("Player name")?.isFocused == true && store.book.active!!.players.size == 5 }
+        shell("input text Max")
+        center("Done")
+        await("Second name entered") { editableFor("Player name")?.text?.toString() == "Max" }
+        require(editableFor("Player name")?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true)
+        await("Two players added") { store.book.active!!.players.size == 6 }
+        center("Add player")
+        SystemClock.sleep(900)
+        capture("workflows-07-after-done")
+        check("Two names entered without blanks", store.book.players.takeLast(2).map { it.name } == listOf("Nora", "Max"))
+        check("Done leaves Add player in view", center("Add player").bottom <= center("Next hole").top)
+        tap("Clear players"); tap("Add player"); tap("+ New player")
+        await("Empty roster entry") { editableFor("Player name")?.isFocused == true }
+        var target: Rect? = null
+        listOf("Ali", "Kim", "Tess", "Lee", "CancelMe").forEachIndexed { index, name ->
+            shell("input text $name")
+            await("Name typed") { editableFor("Player name")?.text?.toString() == name }
+            runCatching { uiAutomation.waitForIdle(400, 3000) }
+            val button = center("Add another")
+            if (index == 0) target = button
+            check("Add another stayed in place with $index players", target == button)
+            if (index < 4) {
+                press(button)
+                await("Name saved") { store.book.active!!.players.size == index + 1 }
+            } else tap("Cancel")
+        }
+        check("Repeated entry and cancel leave four players and no throws",
+            store.book.active!!.players.size == 4 && !store.book.active!!.hasRecordedScores)
+        runOnMainSync { activity.finish() }
+    }
+
     private fun historyChecks() {
         val a = Player("a","Kalle"); val b = Player("b","Olle")
         val course = Course("course","Dommarhagen","Standard",List(9) { 3 })
@@ -366,10 +793,27 @@ class RoundChecks : Instrumentation() {
         targetContext.getSharedPreferences("preferences",0).edit().putBoolean("asked-location",true).commit()
         val activity = launch()
         tap("History"); tap("Dommarhagen")
-        tap("Kalle, hole 4: unplayed"); tap("Record par")
+        await("Resume conflict") { find("Partial round. End Another course before continuing here.") != null }
+        check("An active round blocks continuing a partial card", find("Continue at hole 4") == null)
+        tap("Kalle, hole 4: unplayed")
+        fun twice(label: String) {
+            await(label) { find(label)?.isVisibleToUser == true }
+            runCatching { uiAutomation.waitForIdle(400, 3000) }
+            val bounds = Rect().also { find(label)!!.getBoundsInScreen(it) }
+            repeat(2) {
+                shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+                SystemClock.sleep(350)
+                waitForIdleSync()
+            }
+        }
+        twice("Record par")
         await("New par entered") { activity.store.book.rounds.last().scores["a"]!![3]==3 }
-        check("Unplayed saved scores accept par without filling other players",activity.store.book.rounds.last().scores["b"]!![3]==null && activity.store.book.rounds.last().recorded==setOf(0,1,2))
-        tap("Close score adjustment"); tap("Olle, hole 4: unplayed"); tap("More strokes for Olle on hole 4")
+        check("Repeated par does not change any other score", activity.store.book.rounds.last() == partial.adjusted("a", 3, 0))
+        tap("Close score adjustment"); tap("Olle, hole 4: unplayed")
+        twice("More strokes for Olle on hole 4")
+        check("Repeated plus on a saved blank only updates the selected cell",
+            activity.store.book.rounds.last() == partial.adjusted("a", 3, 0).adjusted("b", 3, 2))
+        tap("Fewer strokes for Olle on hole 4")
         await("Hole recorded") { activity.store.book.rounds.last().recorded.contains(3) }
         check("Completing a saved hole updates totals and played count",activity.store.book.rounds.last().total("a")==12 && activity.store.book.rounds.last().total("b")==13)
         check("New saved scores survive reload",ScoreStore(targetContext).book.rounds.last().scores["b"]!![3]==4)
@@ -421,7 +865,7 @@ class RoundChecks : Instrumentation() {
         tap("+ Add player")
         await("New player field focused") { editableFor("Player name")?.isFocused == true }
         shell("input text Nora")
-        await("Typed new player") { activity.store.book.players.any { it.name == "Nora" } }
+        await("Typed new player") { find("Add another") != null }
         capture("cleanup-02-keyboard")
         require(editableFor("Player name")?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true)
         await("Name entry completed") { find("Change Nora") != null }
@@ -429,7 +873,7 @@ class RoundChecks : Instrumentation() {
         tap("+ Add player")
         await("Second new player focused") { editableFor("Player name")?.isFocused == true }
         shell("input text Sam")
-        await("Second name typed") { activity.store.book.players.any { it.name == "Sam" } }
+        await("Second name typed") { find("Add another") != null }
         require(editableFor("Player name")?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true)
         await("Second name completed") { find("Change Sam") != null }
         check("Adding the next player stays in the round", activity.store.book.active!!.players.size == 4)
@@ -453,8 +897,8 @@ class RoundChecks : Instrumentation() {
         capture("cleanup-03b-reordered")
         shell("wm size 864x1536")
         SystemClock.sleep(800); waitForIdleSync(); capture("cleanup-04-compact")
-        check("Compact keeps totals and Next Hole accessible", find("Next hole") != null && find("Kalle: total 3, E to par") != null && find("Sam: total 3, E to par") != null)
-        tap("Round settings"); tap("End & keep scores")
+        check("Compact keeps totals and Next Hole accessible", find("Next hole") != null && find("Kalle: total 3, E to par, assuming par on this hole") != null && find("Sam: total 3, E to par, assuming par on this hole") != null)
+        tap("Round settings"); tap("End & keep scores"); tap("Fill missing scores with par")
         await("Ended round") { activity.store.book.active == null }
         val partial = activity.store.book.rounds.single()
         check("Early end keeps only played holes in history", partial.recorded == setOf(0) && partial.scores["a"] == listOf(3,null,null) && partial.finished == null)
@@ -514,7 +958,7 @@ class RoundChecks : Instrumentation() {
         tap("Start Knivsta Discgolfpark, Standard")
         check("Verified catalog course starts in one tap with researched pars", activity.store.book.active?.course?.pars == listOf(3,3,4,3,3,3,3,3,3))
         tap("Next hole"); tap("Round settings"); tap("Courses")
-        tap("End round")
+        tap("End round"); tap("Fill missing scores with par")
         await("Played course") { activity.store.book.active == null }
         check("Partial played course stays above divider without a star", find("Explore courses") == null && activity.store.book.courseGroups().personal.any { it.id == "uppland-knivsta" })
         // A deliberately unreviewed custom variant keeps the review/recovery contract covered.
@@ -604,7 +1048,7 @@ class RoundChecks : Instrumentation() {
                 check("Bålsta hole 11 starts on its published par five", activity.store.book.active!!.score(p.id) == 5)
                 capture("pars-balsta-hole-11")
             }
-            tap("Round settings"); tap("Courses"); tap("End round")
+            tap("Round settings"); tap("Courses"); tap("End round"); tap("Fill missing scores with par")
         }
         check("Verified layouts persist after reload", ScoreStore(targetContext).book.courses.all { it.parsVerified })
         runOnMainSync { activity.finish() }

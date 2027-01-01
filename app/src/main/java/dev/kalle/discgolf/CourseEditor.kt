@@ -70,6 +70,13 @@ private const val CourseInstructions = """Read the attached disc golf course sco
     var preparing by remember { mutableStateOf(false) }
     var showCodex by rememberSaveable { mutableStateOf(false) }
     var holesMenu by remember { mutableStateOf(false) }
+    val parsByLayout = rememberSaveable(draft.id) {
+        // A blocked draft can be reopened while the live course still has the last valid pars.
+        val saved = book.courses.firstOrNull { it.id == draft.id }
+        saved?.availableLayouts.orEmpty().associateTo(hashMapOf()) { it.id to it.pars }
+    }
+    // The active card stores change markers only for holes that still exist.
+    val originalPars = rememberSaveable(draft.id, book.active?.id) { hashMapOf<Int, Int>() }
     var undoImport by remember { mutableStateOf<Course?>(null) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -85,32 +92,42 @@ private const val CourseInstructions = """Read the attached disc golf course sco
                 val available = if (replace) 4 else 4 - store.book.importImages.size
                 require(available > 0 && uris.size <= available) { uiText("Use up to four course images. Remove an image before adding more.", "Du kan använda högst fyra banbilder. Ta bort en bild innan du lägger till fler.") }
                 val images = withContext(Dispatchers.IO) { uris.map { uri -> prepareImage(context, uri) } }
+                if (store.book.draft?.id != draft.id || store.book.importImages != book.importImages) return@launch
                 store.change { it.copy(importImages = (if (replace) emptyList() else it.importImages) + images) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { importError = e.message ?: uiText("Could not open the image. Select it again.", "Det gick inte att öppna bilden. Välj den igen.") }
             finally { preparing = false }
         }
     }
-    fun change(transform: (Course) -> Course) { store.book.draft?.let { store.draft(transform(it)) } }
+    fun change(transform: (Course) -> Course) { store.book.draft?.takeIf { it.id == draft.id }?.let { store.draft(transform(it)) } }
     fun readImages() {
         importError = null; imported = false; importProblem = "photo"
         if (!state.modelReady) { showCodex = true; return }
         scope.launch {
             preparing = true
             try {
-                val images = withContext(Dispatchers.IO) { store.book.importImages.map { path ->
+                val request = book.currentDraft ?: return@launch
+                val images = withContext(Dispatchers.IO) { request.images.map { path ->
                     val f = File(context.filesDir, "course-images/$path")
                     require(f.length() <= 20 * 1024 * 1024) { uiText("A course image is too large. Remove it and choose a smaller photo.", "En banbild är för stor. Ta bort den och välj ett mindre foto.") }
                     require(f.exists()) { uiText("A course image is missing. Remove it and select the photo again.", "En banbild saknas. Ta bort den och välj fotot igen.") }
                     "data:image/jpeg;base64," + Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
                 } }
-                val before = store.book.draft ?: return@launch
-                val started = cloud.importCourse("Read this course layout. " + store.book.importNote, images,
+                if (store.book.currentDraft != request) return@launch
+                val before = request.course
+                val started = cloud.importCourse("Read this course layout. " + request.note, images,
                     onReply = { raw ->
                         try {
                             val result = importedCourse(raw, before)
                             // Preserve edits if the user left this draft while a response was arriving.
-                            if (store.book.draft == before) { undoImport = store.book.draft; store.draft(result); imported = true }
+                            if (store.book.currentDraft == request) {
+                                store.draft(result)
+                                if (store.error == null) {
+                                    parsByLayout.remove(result.layoutId)
+                                    if (store.book.roundUsingLayout(result) != null) originalPars.clear()
+                                    undoImport = before; imported = true
+                                }
+                            }
                             else { importProblem = "output"; importError = uiText("The draft changed while Codex was reading. Your edits were kept. Read the course again to replace them.", "Utkastet ändrades medan Codex läste banan. Dina ändringar finns kvar. Läs av banan igen för att ersätta dem.") }
                         } catch (e: Exception) { importProblem = "output"; importError = (if (AppLanguage.swedish) "Det gick inte att läsa slingan från modellens svar. Utkastet finns kvar. ${e.message.orEmpty().take(300)}" else "The model returned an unreadable layout. Your draft was kept. ${e.message.orEmpty().take(300)}") }
                     }, onFailure = { problem -> importProblem = if (problem.connection) "connection" else "output"; importError = retainedMessage(problem.message) }, instructions = CourseInstructions)
@@ -131,7 +148,7 @@ private const val CourseInstructions = """Read the attached disc golf course sco
     }
     if (confirmDelete && delete != null) Confirm((if (AppLanguage.swedish) "Ta bort ${draft.name.ifBlank { "den här banan" }}?" else "Delete ${draft.name.ifBlank { "this course" }}?"), uiText("Played rounds keep their scorecards and this layout.", "Spelade rundor behåller sina scorekort och den här slingan."), uiText("Delete", "Ta bort"),
         { confirmDelete = false }) { confirmDelete = false; delete() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Field(draft.name, { value -> change { it.copy(name = value) } }, uiText("Course name", "Banans namn"), Modifier.fillMaxWidth().focusRequester(nameFocus), size = 28,
                 options = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next), actions = KeyboardActions(onNext = { layoutFocus.requestFocus() }))
@@ -140,7 +157,7 @@ private const val CourseInstructions = """Read the attached disc golf course sco
             if (draft.availableLayouts.size > 1) LayoutPicker(draft, { id ->
                 if (courseProblem == null && draft.name.isNotBlank()) change { it.selectingLayout(id) }
             }, Modifier.fillMaxWidth().padding(top = 8.dp))
-            QuietAction(uiText("Add layout", "Lägg till slinga"), enabled = courseProblem == null && draft.name.isNotBlank() && !busy) {
+            QuietAction(uiText("Add layout", "Lägg till slinga"), Modifier.offset(x = (-12).dp), enabled = courseProblem == null && draft.name.isNotBlank() && !busy) {
                 change { it.addingLayout() }
                 layoutFocus.requestFocus()
             }
@@ -161,9 +178,9 @@ private const val CourseInstructions = """Read the attached disc golf course sco
                         }
                     }
                     Field(book.importNote, { value -> store.change { it.copy(importNote = value) } }, uiText("Optional note, e.g. blue tees", "Valfri anteckning, t.ex. blå utkastplatser"), Modifier.fillMaxWidth(), singleLine = false)
-                    if (!state.modelReady && !showCodex) QuietAction(uiText("Connect Codex", "Anslut Codex")) { showCodex = true }
+                    if (!state.modelReady && !showCodex) QuietAction(uiText("Connect Codex", "Anslut Codex"), Modifier.offset(x = (-12).dp)) { showCodex = true }
                     if (state.modelReady) Action(if (preparing) uiText("Preparing images…", "Förbereder bilder…") else if (state.busy) uiText("Reading course…", "Läser av banan…") else uiText("Read course", "Läs av bana"), Modifier.fillMaxWidth().padding(top = 10.dp), enabled = !busy, action = ::readImages)
-                    if (state.busy) QuietAction(uiText("Stop reading", "Avbryt läsningen"), action = cloud::stop)
+                    if (state.busy) QuietAction(uiText("Stop reading", "Avbryt läsningen"), Modifier.offset(x = (-12).dp), action = cloud::stop)
                     if (imported) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(uiText("Course read. Check the pars below.", "Banan har lästs in. Kontrollera parvärdena nedan."), Modifier.weight(1f), fontSize = 15.sp)
                         if (undoImport != null) QuietAction(uiText("Undo", "Ångra")) { store.draft(undoImport!!); undoImport = null; imported = false }
@@ -194,28 +211,39 @@ private const val CourseInstructions = """Read the attached disc golf course sco
             }
         }
         item {
-            fun resize(count: Int) { change { c -> c.copy(pars = List(count) { i -> c.pars.getOrElse(i) { 3 } }) }; holesMenu = false }
+            fun resize(count: Int) {
+                val current = store.book.draft?.takeIf { it.id == draft.id } ?: return
+                val active = store.book.roundUsingLayout(current)
+                if (active != null) originalPars.putAll(active.parChanges)
+                store.draft(current.resizeHoles(count, parsByLayout), originalPars)
+                holesMenu = false
+            }
             Column {
                 if (!draft.parsVerified) {
                     Text(uiText("These pars have not been verified. Each hole starts at par 3; check and adjust them before playing.", "Parvärdena har inte kontrollerats. Alla hål börjar med par 3. Kontrollera och justera värdena före spel."), fontSize = 16.sp)
                 }
-                if (draft.source.isNotBlank()) QuietAction(uiText("Course source & map", "Baninformation och karta")) {
+                if (draft.source.isNotBlank()) QuietAction(uiText("Course source & map", "Baninformation och karta"), Modifier.offset(x = (-12).dp)) {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(draft.source)))
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(uiText("Holes", "Hål"), Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (draft.parsVerified) "Par ${draft.par}" else (if (AppLanguage.swedish) "Preliminärt par ${draft.par}" else "Draft par ${draft.par}"), fontSize = 18.sp, fontWeight = FontWeight.Bold, style = Figures)
                 }
+                if (book.roundUsingLayout(draft)?.hasRecordedScores == true) {
+                    Text(uiText("Changing par adjusts recorded throws to keep scores relative to par.",
+                        "Om du ändrar par justeras registrerade kast så att resultatet i förhållande till par är oförändrat."),
+                        Modifier.padding(bottom = 10.dp), fontSize = 15.sp, color = Quiet)
+                }
                 // ReadWings-style pill segments; Other opens the remaining counts.
                 val counts = listOf(9, 18, 27, 0)
                 val chosen = if (draft.pars.size in listOf(9, 18, 27)) draft.pars.size else 0
                 Box {
                     Segments(counts, chosen, Modifier.fillMaxWidth(), height = 48.dp, role = Role.RadioButton,
-                        label = { if (it != 0) "$it" else if (chosen == 0) "${draft.pars.size} ▾" else uiText("Other ▾", "Annat ▾") },
-                        description = { if (it == 0) uiText("Other hole count", "Annat antal hål") else (if (AppLanguage.swedish) "$it hål" else "$it holes") }) { count -> if (count == 0) holesMenu = true else resize(count) }
+                        label = { if (it != 0) "$it" else if (chosen == 0) "${draft.pars.size}" else uiText("Other", "Annat") },
+                        description = { if (it == 0) uiText("Other hole count", "Annat antal hål") else holeCount(it) }, menu = { it == 0 }) { count -> if (count == 0) holesMenu = true else resize(count) }
                     Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.25f)) {
                         DropdownMenu(holesMenu, { holesMenu = false }, shape = Soft, containerColor = Plate) {
-                            (1..36).filter { it !in listOf(9, 18, 27) }.forEach { n -> MenuItem((if (AppLanguage.swedish) "$n hål" else "$n holes")) { resize(n) } }
+                            (1..36).filter { it !in listOf(9, 18, 27) }.forEach { n -> MenuItem(holeCount(n)) { resize(n) } }
                         }
                     }
                 }
@@ -234,7 +262,7 @@ private const val CourseInstructions = """Read the attached disc golf course sco
                                 row.forEachIndexed { n, i ->
                                     if (n > 0) Box(Modifier.width(1.dp).height(176.dp).background(Line))
                                     ParCell(i, draft.pars[i], Modifier.weight(1f)) { delta ->
-                                        change { c -> c.copy(pars = c.pars.mapIndexed { k, v -> if (k == i) (v + delta).coerceIn(1, 9) else v }) }
+                                        change { c -> c.withEditedPars(c.pars.mapIndexed { k, v -> if (k == i) (v + delta).coerceIn(1, 9) else v }) }
                                     }
                                 }
                                 repeat(perRow - row.size) { Box(Modifier.width(1.dp).height(176.dp).background(Line)); Spacer(Modifier.weight(1f)) }

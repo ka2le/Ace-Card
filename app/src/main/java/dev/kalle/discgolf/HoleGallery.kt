@@ -27,6 +27,7 @@ private data class HoleSlide(val from: Round, val to: Round, val direction: Int)
 @Composable internal fun HoleGallery(
     round: Round,
     store: ScoreStore,
+    swipeEnabled: Boolean = true,
     content: @Composable (Round, Boolean, ((Round) -> Round) -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -50,9 +51,8 @@ private data class HoleSlide(val from: Round, val to: Round, val direction: Int)
             // Persist first. A failed write returns to the saved hole instead of displaying a
             // successful navigation; merely peeking never records par or closes a roster.
             if (target != null && target.hole != source.hole) {
-                slide = HoleSlide(source, target, direction)
                 store.round { target }
-                if (store.error != null) slide = null
+                if (store.error == null) slide = store.book.active?.let { HoleSlide(source, it, direction) }
             }
             scope.launch {
                 try {
@@ -76,7 +76,8 @@ private data class HoleSlide(val from: Round, val to: Round, val direction: Int)
                 }
             }
         }
-        Box(Modifier.fillMaxSize().pointerInput(round.id, width) {
+        Box(Modifier.fillMaxSize().pointerInput(round.id, width, swipeEnabled) {
+            if (!swipeEnabled) return@pointerInput
             detectHorizontalDragGestures(
                 onDragCancel = { if (!settling && offset != 0f) settle(null, 0) },
                 onDragEnd = {

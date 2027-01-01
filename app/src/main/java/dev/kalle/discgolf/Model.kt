@@ -1,13 +1,13 @@
 package dev.kalle.discgolf
 
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.*
 
 fun newId(): String = UUID.randomUUID().toString()
 /** [removed] players leave the Players list and new rounds; past scorecards keep their name and scores. */
-data class Player(val id: String = newId(), val name: String = "", val removed: Boolean = false)
+data class Player(val id: String = newId(), val name: String = "", val removed: Boolean = false,
+    /** Until first reordered the original place in the complete player list is stable. */
+    val tintSlot: Int? = null)
 data class Point(val lat: Double, val lon: Double) {
     init { require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) { uiText("Choose valid GPS coordinates", "Välj giltiga GPS-koordinater") } }
 }
@@ -42,6 +42,18 @@ data class Course(val id: String = newId(), val name: String = "", val layout: S
         return copy(name = name.trim(), layout = layout.trim().ifBlank { "Standard" })
     }
 }
+/** Keep the selected layout and its stored copy in sync for both par edits and count changes. */
+internal fun Course.withEditedPars(values: List<Int>) =
+    copy(pars = values, layouts = layouts.map { if (it.id == layoutId) it.copy(pars = values) else it })
+
+/** The editor owns this cache for one visit. Only the visible holes go into the draft. */
+internal fun Course.resizeHoles(count: Int, remembered: MutableMap<String, List<Int>>): Course {
+    val previous = remembered[layoutId].orEmpty()
+    val all = pars + previous.drop(pars.size)
+    remembered[layoutId] = all
+    return withEditedPars(List(count) { all.getOrElse(it) { 3 } })
+}
+
 data class Round(val id: String = newId(), val course: Course, val players: List<String>,
     val hole: Int = 0, val scores: Map<String, List<Int?>> = emptyMap(), val recorded: Set<Int> = emptySet(),
     val started: Long = System.currentTimeMillis(), val finished: Long? = null,
@@ -52,8 +64,13 @@ data class Round(val id: String = newId(), val course: Course, val players: List
     /** Players added since [joinHole] opened. */
     val joining: List<String> = emptyList(),
     /** Live scoring assumes par on the displayed hole; imported cards count only supplied scores. */
-    val assumeCurrentPar: Boolean = true) {
-    val rosterOpen get() = recorded.isEmpty() && scores.values.all { row -> row.all { it == null } }
+    val assumeCurrentPar: Boolean = true,
+    /** Holes left without submitting the whole group. Never infer visits from a high hole number. */
+    val skipped: Set<Int> = emptySet(),
+    /** A historical card in play keeps its own layout even if the course directory changes. */
+    val resumed: Boolean = false) {
+    val hasRecordedScores get() = recorded.isNotEmpty() || scores.values.any { row -> row.any { it != null } }
+    val rosterOpen get() = !resumed && !hasRecordedScores
     /** Adding players mid-round, on this hole. */
     val adding get() = joinHole != null && joinHole == hole && finished == null
     /** Whether the player in this slot can still be swapped or removed: before the first score, or while adding. */
@@ -74,26 +91,33 @@ data class Round(val id: String = newId(), val course: Course, val players: List
         require(at in course.pars.indices)
         val row = scores[player] ?: List(course.pars.size) { null }
         val updated = scores + (player to row.mapIndexed { i, s -> if (i == at) (score(player, at) + delta).coerceIn(1, 30) else s })
-        return copy(scores = updated, recorded = if (players.all { updated[it]?.getOrNull(at) != null }) recorded + at else recorded)
+        val full = players.all { updated[it]?.getOrNull(at) != null }
+        return copy(scores = updated, recorded = if (full) recorded + at else recorded,
+            skipped = if (full) skipped - at else skipped)
     }
     fun commit(): Round {
         require(players.isNotEmpty()) { uiText("Add a player first", "Lägg till en spelare först") }
-        return copy(recorded = recorded + hole, scores = scores + players.associateWith { player ->
+        return copy(recorded = recorded + hole, skipped = skipped - hole, scores = scores + players.associateWith { player ->
             (scores[player] ?: List(course.pars.size) { null }).mapIndexed { i, s -> if (i == hole) score(player) else s }
         })
     }
     /** Next hole (or the next unplayed one) is possible: there is a group and somewhere to go. */
     val canAdvance get() = players.isNotEmpty() && (hole < course.pars.lastIndex || (recorded + hole).size < course.pars.size)
     fun next(): Round = commit().let { it.copy(hole = if (hole < course.pars.lastIndex) hole + 1 else it.frontier, joinHole = null, joining = emptyList()) }
-    fun previous(): Round = copy(hole = maxOf(0, hole - 1), joinHole = null, joining = emptyList())
+    fun previous(): Round = goTo(maxOf(0, hole - 1))
     /** The next hole to return to after reaching the end with a gap in the scorecard. */
     val frontier get() = course.pars.indices.firstOrNull { it !in recorded } ?: course.pars.lastIndex
     fun canGoTo(target: Int) = target in course.pars.indices
-    fun goTo(target: Int): Round { require(canGoTo(target)) { uiText("Choose a hole on this course", "Välj ett hål på den här banan") }; return copy(hole = target, joinHole = null, joining = emptyList()) }
+    fun goTo(target: Int): Round {
+        require(canGoTo(target)) { uiText("Choose a hole on this course", "Välj ett hål på den här banan") }
+        return doneAdding().copy(hole = target,
+            skipped = if (hole != target && hole !in recorded) skipped + hole else skipped)
+    }
+    fun incomplete(at: Int) = at !in recorded && (at in skipped || scores.values.any { it.getOrNull(at) != null })
     fun finish(): Round {
         val done = commit()
         require(done.recorded.size == course.pars.size) { uiText("Record every hole before finishing", "Registrera alla hål innan du slutför rundan") }
-        return done.copy(finished = System.currentTimeMillis())
+        return done.doneAdding().copy(finished = System.currentTimeMillis(), resumed = false)
     }
     /** Correct or enter a saved score; a hole becomes played when every player's score is entered. */
     fun adjusted(player: String, at: Int, delta: Int): Round {
@@ -101,14 +125,22 @@ data class Round(val id: String = newId(), val course: Course, val players: List
         val row = scores[player] ?: List(course.pars.size) { null }
         val updated = scores + (player to row.mapIndexed { i, s -> if (i == at) (score(player, at) + delta).coerceIn(1, 30) else s })
         val played = if (players.all { updated[it]?.getOrNull(at) != null }) recorded + at else recorded
-        return copy(scores = updated, recorded = played,
+        return copy(scores = updated, recorded = played, skipped = skipped - played,
             finished = finished ?: if (played.size == course.pars.size) System.currentTimeMillis() else null)
     }
+    fun cleared(player: String, at: Int): Round {
+        require(finished == null && player in players && scores[player]?.getOrNull(at) != null)
+        val row = scores.getValue(player).toMutableList().apply { this[at] = null }
+        return copy(scores = scores + (player to row), recorded = recorded - at, skipped = skipped + at,
+            assumeCurrentPar = false)
+    }
+    fun recordedTotal(player: String) = scores[player].orEmpty().filterNotNull().sum()
+    fun estimatesPar(player: String) = assumeCurrentPar && hole !in recorded && scores[player]?.getOrNull(hole) == null
     fun counts(player: String, at: Int) = at in recorded || (assumeCurrentPar && at == hole) || scores[player]?.getOrNull(at) != null
     fun total(player: String): Int = course.pars.indices.filter { counts(player, it) }.sumOf { score(player, it) }
     fun relative(player: String): Int = course.pars.indices.filter { counts(player, it) }.sumOf { score(player, it) - course.pars[it] }
-    fun revisedCourse(revision: Course): Round {
-        require(finished == null && revision.id == course.id && revision.layoutId == course.layoutId) { uiText("Only this round's layout can be updated", "Endast den här rundans slinga kan uppdateras") }
+    fun revisedCourse(revision: Course, restoredPars: Map<Int, Int> = emptyMap()): Round {
+        require(!resumed && finished == null && revision.id == course.id && revision.layoutId == course.layoutId) { uiText("Only this round's layout can be updated", "Endast den här rundans slinga kan uppdateras") }
         val updated = revision.checked()
         val removed = course.pars.indices.firstOrNull { i -> i >= updated.pars.size && (i in recorded || scores.values.any { it.getOrNull(i) != null }) }
         require(removed == null) { (if (AppLanguage.swedish) "Det finns resultat på hål ${removed!! + 1}. Behåll hålet eller avsluta rundan innan du kortar banan." else "Hole ${removed!! + 1} has recorded scores. Keep that hole or finish this round before shortening the course.") }
@@ -120,11 +152,12 @@ data class Round(val id: String = newId(), val course: Course, val players: List
             } }
         }
         val changes = updated.pars.indices.mapNotNull { i ->
-            val original = parChanges[i] ?: course.pars.getOrNull(i)
+            val original = parChanges[i] ?: course.pars.getOrNull(i) ?: restoredPars[i]
             if (original != null && original != updated.pars[i]) i to original else null
         }.toMap()
         return copy(course = updated, hole = hole.coerceAtMost(updated.pars.lastIndex), scores = adjusted,
-            recorded = recorded.filter { it in updated.pars.indices }.toSet(), parChanges = changes)
+            recorded = recorded.filter { it in updated.pars.indices }.toSet(), parChanges = changes,
+            skipped = skipped.filter { it in updated.pars.indices }.toSet())
     }
     fun replacePlayer(index: Int, player: String?): Round {
         require(rosterOpen || adding) { uiText("Players are fixed after the first score", "Det går inte att ändra spelarlistan efter första resultatet") }
@@ -139,6 +172,7 @@ data class Round(val id: String = newId(), val course: Course, val players: List
         val next = players.toMutableList()
         if (index == next.size) { if (player != null) next.add(player) }
         else if (player == null) next.removeAt(index) else next[index] = player
+        require(!resumed || next.isNotEmpty()) { uiText("Keep at least one player on this scorecard", "Behåll minst en spelare på scorekortet") }
         if (rosterOpen && !adding) return copy(players = next, scores = scores.filterKeys { it in next })
         // Mid-round: whoever takes an existing spot keeps that spot's scores (a wrong name fixed after a
         // few holes); a new spot starts on par for every hole already played (adjustable later).
@@ -147,6 +181,8 @@ data class Round(val id: String = newId(), val course: Course, val players: List
             joining = joining.filter { it != old } + listOfNotNull(player))
     }
 }
+data class CourseDraft(val course: Course, val images: List<String> = emptyList(), val note: String = "")
+
 data class Book(val courses: List<Course> = emptyList(), val players: List<Player> = emptyList(),
     val rounds: List<Round> = emptyList(), val active: Round? = null, val lastCourse: String? = null,
     val lastPlayers: List<String> = players.map { it.id }, val draft: Course? = null,
@@ -154,21 +190,67 @@ data class Book(val courses: List<Course> = emptyList(), val players: List<Playe
     /** The player marked "This is me", if any. */
     val me: String? = null,
     /** Catalog IDs already considered, including courses the user deleted or already had. */
-    val catalogSeen: Set<String> = emptySet())
+    val catalogSeen: Set<String> = emptySet(),
+    val otherDrafts: List<CourseDraft> = emptyList())
 
-fun Book.endingRound(): Book {
+val Book.currentDraft get() = draft?.let { CourseDraft(it, importImages, importNote) }
+val Book.allDraftImages get() = importImages + otherDrafts.flatMap { it.images }
+val Book.draftCount get() = otherDrafts.size + if (draft != null) 1 else 0
+
+// Keep the foreground draft in the original fields for existing scorebooks.
+private fun Book.showDraft(next: CourseDraft?, others: List<CourseDraft>) = copy(
+    draft = next?.course, importImages = next?.images.orEmpty(), importNote = next?.note.orEmpty(), otherDrafts = others)
+
+fun Book.editingCourse(course: Course?): Book {
+    // Older web exports can contain attachments without a course. Keep them separate.
+    if (draft == null && (importImages.isNotEmpty() || importNote.isNotEmpty())) return copy(draft = Course()).editingCourse(course)
+    val target = course ?: otherDrafts.find { draft -> courses.none { it.id == draft.course.id } }?.course ?: draft ?: Course()
+    if (draft?.id == target.id) return this
+    val saved = otherDrafts.find { it.course.id == target.id }
+    val others = otherDrafts.filterNot { it == saved } + listOfNotNull(currentDraft)
+    return showDraft(saved ?: CourseDraft(target), others)
+}
+
+fun Book.closingDraft(): Book = showDraft(otherDrafts.lastOrNull(), otherDrafts.dropLast(1))
+
+/** Return a resumed card to its original place in time, retaining its one permanent identity. */
+internal fun Book.archive(saved: Round?): Book {
     val r = active ?: return this
-    val saved = if (r.players.isEmpty()) null else r.commit().let { if (it.recorded.size == it.course.pars.size) it.finish() else it }
-    return copy(active = null, rounds = rounds + listOfNotNull(saved), lastPlayers = r.players, lastCourse = r.course.id)
+    require(rounds.none { it.id == r.id } && (saved == null || saved.id == r.id))
+    val history = if (saved == null) rounds else rounds.toMutableList().apply {
+        val position = indexOfLast { it.started <= saved.started } + 1
+        add(position, saved)
+    }
+    return copy(active = null, rounds = history, lastPlayers = r.players, lastCourse = r.course.id)
+}
+
+fun Book.endingRound(fillPar: Boolean = true): Book {
+    val r = active ?: return this
+    val saved = if (r.players.isEmpty()) null else {
+        val card = (if (fillPar) r.commit() else r).doneAdding().copy(resumed = false, assumeCurrentPar = false)
+        if (card.recorded.size == card.course.pars.size) card.finish() else card
+    }
+    return archive(saved)
+}
+
+fun Book.resumingRound(id: String): Book {
+    require(active == null) { uiText("End the current round first", "Avsluta den pågående rundan först") }
+    val saved = rounds.singleOrNull { it.id == id }
+    require(saved != null && saved.finished == null && saved.players.isNotEmpty() &&
+        saved.recorded.size < saved.course.pars.size && saved.players.all { id -> players.any { it.id == id } }) {
+        uiText("This scorecard can no longer be continued", "Det går inte längre att fortsätta rundan")
+    }
+    return copy(rounds = rounds - saved, active = saved.doneAdding().copy(
+        hole = saved.frontier, resumed = true, assumeCurrentPar = true))
 }
 
 /** Players that can be picked: everyone not deleted. */
 val Book.roster get() = players.filterNot { it.removed }
 
-fun Book.startingRound(course: Course, stopCurrent: Boolean = false): Book {
+fun Book.startingRound(course: Course, stopCurrent: Boolean = false, fillPar: Boolean = true): Book {
     require(course.parsVerified) { (if (AppLanguage.swedish) "Kontrollera par för ${course.name} innan du börjar" else "Check the pars for ${course.name} before starting") }
     require(active == null || stopCurrent) { uiText("Stop the current round before starting another", "Avsluta pågående runda innan du startar en ny") }
-    val book = if (active != null) endingRound() else this
+    val book = if (active != null) endingRound(fillPar) else this
     val group = book.lastPlayers.filter { id -> book.roster.any { it.id == id } }
         .ifEmpty { listOfNotNull(book.me?.takeIf { id -> book.roster.any { it.id == id } }) }
     return book.copy(active = Round(course = course, players = group), lastCourse = course.id)
@@ -198,13 +280,18 @@ fun Book.restoringPlayer(id: String, before: Book): Book = copy(
 /** Delete a saved course. Played rounds keep their own copy of its layout. */
 fun Book.withoutCourse(id: String): Book {
     require(active?.course?.id != id) { uiText("End the round on this course before deleting it", "Avsluta rundan på banan innan du tar bort den") }
-    return copy(courses = courses.filterNot { it.id == id }, draft = draft?.takeIf { it.id != id },
+    val kept = if (draft?.id == id) closingDraft() else copy(otherDrafts = otherDrafts.filterNot { it.course.id == id })
+    return kept.copy(courses = courses.filterNot { it.id == id },
         lastCourse = lastCourse.takeIf { it != id })
+}
+
+internal fun Book.roundUsingLayout(course: Course) = active?.takeIf {
+    !it.resumed && it.course.id == course.id && it.course.layoutId == course.layoutId
 }
 
 fun Book.courseEditProblem(course: Course): String? {
     val valid = runCatching { course.checked() }.getOrNull() ?: return null
-    return active?.takeIf { it.course.id == valid.id && it.course.layoutId == valid.layoutId }?.let { runCatching { it.revisedCourse(valid) }.exceptionOrNull()?.message }
+    return roundUsingLayout(valid)?.let { runCatching { it.revisedCourse(valid) }.exceptionOrNull()?.message }
 }
 
 fun distance(a: Point, b: Point): Double {
@@ -236,76 +323,22 @@ fun stats(player: String, rounds: List<Round>): Stats {
         complete.minOfOrNull { it.relative(player) }, deltas.count { it == -1 }, deltas.count { it <= -2 }, deltas.count { it == 0 }, deltas.count { it > 0 })
 }
 
-object Codec {
-    fun course(c: Course) = JSONObject().put("id", c.id).put("name", c.name).put("layout", c.layout).put("pars", JSONArray(c.pars))
-        .put("bundled", c.bundled).put("starred", c.starred).put("area", c.area).put("source", c.source).put("parsVerified", c.parsVerified)
-        .put("layoutId", c.layoutId).put("layouts", JSONArray(c.layouts.map { l -> JSONObject().put("id", l.id).put("name", l.name)
-            .put("pars", JSONArray(l.pars)).put("source", l.source).put("parsVerified", l.parsVerified) }))
-        .apply { c.point?.let { put("lat", it.lat); put("lon", it.lon) } }
-    fun course(j: JSONObject) = Course(j.getString("id"), j.getString("name"), j.getString("layout"),
-        j.getJSONArray("pars").let { a -> (0 until a.length()).map { a.getInt(it) } },
-        if (j.has("lat")) Point(j.getDouble("lat"), j.getDouble("lon")) else null,
-        j.optBoolean("bundled"), j.optBoolean("starred"), j.optString("area"), j.optString("source"), j.optBoolean("parsVerified", true),
-        j.optString("layoutId", "default"), j.optJSONArray("layouts")?.let { a -> (0 until a.length()).map { i ->
-            val l = a.getJSONObject(i)
-            CourseLayout(l.getString("id"), l.getString("name"), l.getJSONArray("pars").let { p -> (0 until p.length()).map { p.getInt(it) } },
-                l.optString("source"), l.optBoolean("parsVerified", true))
-        } } ?: emptyList())
-    fun strings(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) }
-    fun round(r: Round) = JSONObject().put("id", r.id).put("course", course(r.course)).put("players", JSONArray(r.players))
-        .put("hole", r.hole).put("scores", JSONObject().apply { r.scores.forEach { (p, s) -> put(p, JSONArray(s.map { it ?: JSONObject.NULL })) } })
-        .put("recorded", JSONArray(r.recorded.sorted())).put("started", r.started)
-        .put("assumeCurrentPar", r.assumeCurrentPar)
-        .put("parChanges", JSONObject().apply { r.parChanges.forEach { (hole, par) -> put(hole.toString(), par) } })
-        .apply { r.joinHole?.let { put("joinHole", it); put("joining", JSONArray(r.joining)) } }
-        .apply { r.finished?.let { put("finished", it) } }
-    fun round(j: JSONObject): Round {
-        val s = j.getJSONObject("scores")
-        return Round(j.getString("id"), course(j.getJSONObject("course")), strings(j.getJSONArray("players")), j.getInt("hole"),
-            s.keys().asSequence().associateWith { p -> s.getJSONArray(p).let { a -> (0 until a.length()).map { if (a.isNull(it)) null else a.getInt(it) } } },
-            j.getJSONArray("recorded").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }, j.getLong("started"),
-            if (j.has("finished")) j.getLong("finished") else null,
-            j.optJSONObject("parChanges")?.let { changes -> changes.keys().asSequence().associate { it.toInt() to changes.getInt(it) } } ?: emptyMap(),
-            if (j.has("joinHole")) j.getInt("joinHole") else null, strings(j.optJSONArray("joining")), j.optBoolean("assumeCurrentPar", true))
-    }
-    fun encode(b: Book) = JSONObject().put("version", 1).put("courses", JSONArray(b.courses.map(::course)))
-        .put("players", JSONArray(b.players.map { JSONObject().put("id", it.id).put("name", it.name).apply { if (it.removed) put("removed", true) } }))
-        .put("rounds", JSONArray(b.rounds.map(::round))).put("lastPlayers", JSONArray(b.lastPlayers))
-        .put("images", JSONArray(b.importImages)).put("note", b.importNote).put("catalogSeen", JSONArray(b.catalogSeen.toList()))
-        .apply { b.active?.let { put("active", round(it)) }; b.lastCourse?.let { put("lastCourse", it) }; b.draft?.let { put("draft", course(it)) }; b.me?.let { put("me", it) } }.toString()
-    fun decode(text: String): Book {
-        val j = JSONObject(text)
-        require(j.getInt("version") == 1) { uiText("Unsupported scorebook version", "Den här versionen av resultatboken stöds inte") }
-        fun <T> read(key: String, transform: (JSONObject) -> T): List<T> = j.getJSONArray(key).let { a -> (0 until a.length()).map { transform(a.getJSONObject(it)) } }
-        return Book(read("courses", ::course), read("players") { Player(it.getString("id"), it.getString("name"), it.optBoolean("removed")) }, read("rounds", ::round),
-            j.optJSONObject("active")?.let(::round), j.optString("lastCourse").takeIf { it.isNotBlank() }, strings(j.optJSONArray("lastPlayers")),
-            j.optJSONObject("draft")?.let(::course), strings(j.optJSONArray("images")), j.optString("note"),
-            j.optString("me").takeIf { it.isNotBlank() }, strings(j.optJSONArray("catalogSeen")).toSet())
-    }
-}
-
-/** Import is deliberately strict: an uncertain or missing par stays a reviewable error. */
-fun importedCourse(raw: String, draft: Course): Course {
-    val clean = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-    val j = JSONObject(clean)
-    val name = j.optString("name").trim()
-    require(name.isNotEmpty() && name.length <= 200) { uiText("Codex could not read the course name. Edit it or try a clearer image.", "Codex kunde inte läsa banans namn. Redigera namnet eller prova en tydligare bild.") }
-    val holes = j.getJSONArray("pars")
-    require(holes.length() in 1..36) { uiText("Codex returned an invalid number of holes. Your draft was kept.", "Codex angav ett ogiltigt antal hål. Utkastet finns kvar.") }
-    val pars = (0 until holes.length()).map { i ->
-        val p = holes.opt(i)
-        require(p is Number && p.toDouble() == p.toInt().toDouble() && p.toInt() in 1..9) { (if (AppLanguage.swedish) "Det går inte att läsa par för hål ${i + 1}. Utkastet finns kvar. Ange par manuellt eller prova en tydligare bild." else "Hole ${i + 1} has no readable par. Your draft was kept; edit it manually or try a clearer image.") }
-        p.toInt()
-    }
-    return draft.copy(name = name, layout = j.optString("layout").take(200).ifBlank { draft.layout }, pars = pars).checked()
-}
-
 /** Alternatives within each selection; course and player selections narrow one another. */
-fun Book.historyMatching(courses: Collection<String>, people: Collection<String>): List<Round> = rounds.asReversed().filter { r ->
-    (courses.isEmpty() || r.course.id in courses) && (people.isEmpty() || r.players.any { it in people })
+fun Book.historyMatching(courses: Collection<String>, people: Collection<String>, together: Boolean = false): List<Round> = rounds.asReversed().filter { r ->
+    (courses.isEmpty() || r.course.id in courses) && (people.isEmpty() ||
+        if (together) r.players.containsAll(people) else r.players.any { it in people })
 }
 
 data class HistoryChoice(val id: String, val name: String, val detail: String, val searchable: String = "$name $detail")
+
+internal val Course.historyLabel get() = name to displayLayout
+
+internal fun List<Round>.layoutsWithDifferentPars(): Set<Pair<String, String>> =
+    groupBy({ it.course.historyLabel }, { it.course.par })
+        .filterValues { pars -> pars.any { it != pars.first() } }.keys
+
+internal fun Round.extraProgress(player: String): Int? =
+    if (finished != null) null else scoredHoles(player).size.takeIf { it != recorded.size }
 
 fun Book.historyCourseChoices(): List<HistoryChoice> = rounds.groupBy { it.course.id }.map { (id, played) ->
     val snapshots = played.map { it.course }

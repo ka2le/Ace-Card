@@ -60,6 +60,23 @@ class ScorebookArchiveTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun suspendedDraftPhotosStayWithTheirOwnerWhenRestored() {
+        val suspended = CourseDraft(Course(id = "new"), listOf("other.jpg"), "Other tees")
+        val both = book.copy(otherDrafts = listOf(suspended))
+        val dir = java.nio.file.Files.createTempDirectory("acecard-archive").toFile()
+        try {
+            File(dir, "photo.jpg").writeBytes(byteArrayOf(1))
+            File(dir, "other.jpg").writeBytes(byteArrayOf(2))
+            val staged = ScorebookArchive.decode(ScorebookArchive.capture(both, dir).encode()).stagePhotos(dir)
+            assertArrayEquals(byteArrayOf(1), File(dir, staged.importImages.single()).readBytes())
+            val previous = staged.closingDraft()
+            assertEquals(suspended.note, previous.importNote)
+            assertArrayEquals(byteArrayOf(2), File(dir, previous.importImages.single()).readBytes())
+            assertThrows(Exception::class.java) { ScorebookArchive.validate(both.copy(importImages = suspended.images)) }
+            assertThrows(Exception::class.java) { ScorebookArchive.validate(both.copy(draft = suspended.course)) }
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun historyMatchesSelectedIdentitiesAndKeepsHistoricalChoices() {
         val otherCourse = course.copy(id = "other-course", name = "Park", layout = "Red")
         val other = partial.copy(id = "other", course = otherCourse, players = listOf("a"), scores = partial.scores.filterKeys { it == "a" })

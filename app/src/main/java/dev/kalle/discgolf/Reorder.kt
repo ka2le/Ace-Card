@@ -1,11 +1,10 @@
 package dev.kalle.discgolf
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,7 +73,8 @@ fun Modifier.reorderable(state: ReorderState, enabled: Boolean = true, picked: (
         }
     }.zIndex(if (lifted) 1f else 0f)
         .graphicsLayer { translationY = if (lifted) state.offset else 0f }
-        .then(if (lifted) Modifier.background(Plate).border(1.dp, Hairline) else Modifier)
+        // Every reorderable row is a card, so its shadow follows the card's corners.
+        .then(if (lifted) Modifier.shadow(10.dp, Card) else Modifier)
         .semantics {
             customActions = listOf(
                 CustomAccessibilityAction((if (AppLanguage.swedish) "Flytta upp $label" else "Move $label up")) { state.moveBy(key, -1); true },
