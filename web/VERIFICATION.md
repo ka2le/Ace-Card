@@ -1,4 +1,14 @@
-# Ace Card website parity verification — 4 December 2026
+# Ace Card website verification
+
+## 1 January 2027
+
+All 29 Node model and transfer tests passed. New coverage includes separate draft photos, player identity, comparison groupings and margins, gaps and counted totals, resuming a layout snapshot, clearing and restoring a single score, ending early, archive validation and duplicate UDisc imports while a card is active.
+
+An isolated headless Chrome session used synthetic players, bundled courses and a local copy of the static web app. Checks covered archive restore, photo upload and export across two drafts, an immediate reload after completing setup, changing hole counts, adding players repeatedly, duplicate names, live par correction, incomplete holes, ending with or without par, switching courses and undoing, clearing and undoing one score after another correction, history comparisons, opening a match, returning to the comparison, resuming a saved round, and reloading offline. Mobile and landscape views were inspected between 320 and 844 CSS pixels wide.
+
+These are browser checks. They do not establish device-to-device transfer on a physical phone, native photo recognition, or behavior in Safari or Firefox. Earlier verification below describes previous versions.
+
+## 4 December 2026
 
 ## Scope and comparison point
 

@@ -86,6 +86,7 @@ export function planUDisc(text,before) {
   }catch(e){problems.push(`${t('Line','Rad')} ${row.line}: ${e.message}`);}
   const after=clone(before), added=[];let duplicates=0;
   const known=new Set(before.rounds.map(r=>r.id));
+  if(before.active)known.add(before.active.id);
   for(const g of [...groups.values()].sort((a,b)=>b.date.started-a.date.started)) {
     const rid=sourceId(`round\0${g.key}`);
     if(known.has(rid)){duplicates++;continue;}
